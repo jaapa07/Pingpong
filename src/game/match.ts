@@ -5,15 +5,15 @@ import { Input, type PadSample } from '../core/input';
 import { isTouch, vibrate } from '../core/platform';
 import type { Options } from '../core/save';
 import { clampAttr, type Arena, type Athlete, type Attrs, type Difficulty } from '../data/content';
-import { AthleteView } from '../render/athlete';
+import { AthleteView, shirtNumber } from '../render/athlete';
 import type { CameraRig } from '../render/camera';
 import type { Fx } from '../render/fx';
 import { Hud } from '../ui/hud';
 import { buildVenue, type Venue } from '../world/venue';
-import { AiBrain } from './ai';
-import { simulate, solveShot, spinFor, stepBall, TABLE, topspinOf, type Ball, type BallEvent } from './physics';
+import { AiBrain, BH_OFFSET, FH_OFFSET, predictContact } from './ai';
+import { simulate, solveShot, spinFor, stepBall, TABLE, topspinOf, type Ball, type BallEvent, type V3 } from './physics';
 import { MatchScore, other, Referee, type Pid, type RallyResult } from './rules';
-import { planServe, planShot, SERVE_LABEL, SHOT_LABEL, type ServeType, type ShotType } from './shots';
+import { aimPoint, planServe, planShot, SERVE_LABEL, SHOT_LABEL, type ServeType, type ShotType } from './shots';
 
 export type MatchMode = 'exibicao' | 'carreira' | 'dois' | 'treino';
 
@@ -43,19 +43,24 @@ class Comp {
   stats = newStats();
   attrs: Attrs;
   serveType: ServeType = 'curto';
+  /** Plano do humano: para onde ir (movimento automático) e quando a bola chega na zona de rebatida. */
+  /** Onde o atleta estava quando o adversário bateu (para medir o quanto precisou correr). */
+  from = { x: 0, z: 0 };
+  hplan: { bodyX: number; bodyZ: number; fh: boolean; hitT: number; hit: V3 | null; go: number } | null = null;
 
   constructor(public i: Pid, public setup: PlayerSetup, rand: () => number) {
     const b = setup.human ? 0 : setup.diff.attrBonus;
-    const a = setup.athlete.attrs;
-    this.attrs = { forca: clampAttr(a.forca + b), efeito: clampAttr(a.efeito + b), controle: clampAttr(a.controle + b), velocidade: clampAttr(a.velocidade + b), reflexo: clampAttr(a.reflexo + b) };
-    this.view = new AthleteView(setup.athlete.look, i === 0 ? 1 : -1, i === 0 ? 0xd01818 : 0xd01818);
+    const at = setup.athlete.attrs;
+    this.attrs = { forca: clampAttr(at.forca + b), efeito: clampAttr(at.efeito + b), controle: clampAttr(at.controle + b), velocidade: clampAttr(at.velocidade + b), reflexo: clampAttr(at.reflexo + b) };
+    const a = setup.athlete;
+    this.view = new AthleteView(a.look, i === 0 ? 1 : -1, 0xd01818, { name: a.name.split(' ').slice(-1)[0], number: shirtNumber(a.id) });
     if (!setup.human) this.ai = new AiBrain(i, setup.athlete.style, this.attrs, setup.diff, rand);
   }
   get sign() { return this.i === 0 ? 1 : -1; }
   get right() { return this.i === 0 ? 1 : -1; }
   get name() { return this.setup.athlete.name; }
-  maxSpeed() { return this.ai ? this.ai.maxSpeed() : 1.8 + 2.2 * a01(this.attrs.velocidade); }
-  reach() { return 0.66 + 0.12 * a01(this.attrs.velocidade); }
+  maxSpeed() { return this.ai ? this.ai.maxSpeed() : 1.6 + 1.9 * a01(this.attrs.velocidade); }
+  reach() { return 0.62 + 0.12 * a01(this.attrs.velocidade); }
   errMul() { return this.setup.human ? 1 : this.setup.diff.errMul; }
 }
 
@@ -84,9 +89,13 @@ export class Match {
   private replayT = 0;
   private replayIdx = 0;
   private replaySwing = 0;
+  private replayContact = 0;
   private machine: THREE.Group | null = null;
   private training = { score: 0, combo: 1, hits: 0, time: 60, target: { x: 0, z: 0 }, marker: null as THREE.Mesh | null, best: 0, next: 0 };
   private evs: BallEvent[] = [];
+  private contacts: { t: number; i: Pid; type: ShotType | 'saque'; side: 1 | -1; b: V3 }[] = [];
+  private hitStop = 0;
+  private tossSwing = false;
   private tmp = new THREE.Vector3();
   paused = false;
   onEnd: ((r: MatchResult) => void) | null = null;
@@ -123,6 +132,7 @@ export class Match {
 
   get human0() { return this.comps[0].setup.human; }
   get twoPlayers() { return this.setup.mode === 'dois'; }
+  get autoMove() { return this.world.opts.movement !== 'manual'; }
 
   dispose() {
     this.world.scene.remove(this.venue.group);
@@ -171,11 +181,14 @@ export class Match {
       c.move = { x: mx, z: mz };
       // mira: direção do movimento no contato (ou do mouse)
       let ax = mx * c.right, ad = -mz * c.sign;
-      if (s.mouse) {
+      if (s.mouse && this.autoMove) {
+        ax = Math.max(-1, Math.min(1, s.mouse.x * 1.25));
+        ad = Math.max(-1, Math.min(1, s.mouse.y * 1.4 - 0.1));
+      } else if (s.mouse) {
         if (Math.abs(s.mouse.vx) > 0.8) ax = Math.sign(s.mouse.vx) * Math.min(1, Math.abs(s.mouse.vx) / 3);
         if (Math.abs(s.mouse.vy) > 0.8) ad = Math.sign(s.mouse.vy) * Math.min(1, Math.abs(s.mouse.vy) / 3);
       }
-      c.aim.x = ax; c.aim.d = ad === 0 ? 0.2 : ad;
+      c.aim.x = ax; c.aim.d = ad === 0 && !s.mouse ? 0.2 : ad;
     }
   }
 
@@ -192,6 +205,7 @@ export class Match {
     this.handlePresses();
 
     let speed = this.world.opts.speed;
+    if (this.hitStop > 0) { this.hitStop -= dt; speed *= 0.12; }
     if (this.state === 'matchEnd' || this.state === 'point' || this.state === 'gameEnd') speed = Math.min(speed, 0.6);
     this.acc += dt * speed;
     let n = 0;
@@ -229,8 +243,9 @@ export class Match {
     fx.update(dt, this.state === 'rally');
     for (const c of this.comps) {
       c.view.root.position.set(c.pos.x, 0, c.pos.z);
-      c.view.update(dt * Math.max(0.5, speed / 0.72), { vx: c.vel.x, vz: c.vel.z, mode: c.mode });
+      c.view.update(dt * Math.max(0.12, speed / 0.72), { vx: c.vel.x, vz: c.vel.z, mode: c.mode, ball: showBall ? b : null });
     }
+    this.updateGuides();
     rig.focus.set(b.x, b.y, b.z);
     const hc = this.comps[0];
     rig.player.set(hc.pos.x, 0, hc.pos.z);
@@ -258,12 +273,42 @@ export class Match {
         if (this.ball.v.y < 0.6) this.strikeServe(c, Math.max(0.1, 1 - Math.abs(y - 0.2) / 0.18));
       } else if (this.state === 'rally') {
         c.queued = { type: p, at: this.simT };
-        const side: 1 | -1 = (this.ball.p.x - c.pos.x) * c.right > -0.05 ? 1 : -1;
+        const side: 1 | -1 = c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
         c.view.startSwing(p, side);
         this.swings.push({ t: this.simT, i: c.i, type: p, side });
         Audio.play(`swish${1 + ((Math.random() * 3) | 0)}`, { vol: 0.35, rate: 1.2 });
       }
     }
+  }
+
+  /** Marcadores de ajuda: mira na mesa adversária e anel de timing no ponto de contato. */
+  private updateGuides() {
+    const fx = this.world.fx;
+    const on = this.world.opts.assist && this.state !== 'replay';
+    let aimShown = false;
+    let timingShown = false;
+    if (on) {
+      for (const c of this.comps) {
+        if (!c.setup.human) continue;
+        const serving = (this.state === 'serve' || this.state === 'toss') && this.score.server() === c.i && this.setup.mode !== 'treino';
+        const receiving = this.state === 'rally' && this.ref.phase !== 'dead' && this.ref.hitter !== c.i;
+        if (!aimShown && (serving || receiving)) {
+          const type = serving ? (this.state === 'toss' ? c.serveType : 'curto') : (c.queued?.type ?? 'topspin');
+          const a = aimPoint(c.i, type, c.aim.x, c.aim.d);
+          fx.showAim(a.x, a.z, true);
+          aimShown = true;
+        }
+        if (!timingShown && receiving && c.hplan?.hit && !this.twoPlayers) {
+          const k = c.hplan.hitT - 0.15 - this.simT;
+          const real = k / Math.max(0.3, this.world.opts.speed);
+          this.tmp.set(c.hplan.hit.x, c.hplan.hit.y, c.hplan.hit.z);
+          fx.showTiming(this.tmp, real, this.world.rig.cam, !!c.queued);
+          timingShown = true;
+        }
+      }
+    }
+    if (!aimShown) fx.showAim(0, 0, false);
+    if (!timingShown) fx.showTiming(null, 0, this.world.rig.cam);
   }
 
   // ------------------------------------------------------------------ saque
@@ -272,7 +317,8 @@ export class Match {
     this.setState('serve');
     this.world.fx.clearTrail();
     this.world.fx.marker.visible = false;
-    this.rec = []; this.swings = [];
+    this.rec = []; this.swings = []; this.contacts = [];
+    for (const c of this.comps) c.hplan = null;
     const srv = this.comps[this.score.server()];
     srv.mode = 'serve';
     srv.pos.z = srv.sign * (TABLE.HL + 0.35);
@@ -296,6 +342,7 @@ export class Match {
   private toss(c: Comp, type: ServeType) {
     c.serveType = type;
     c.mode = 'toss';
+    this.tossSwing = false;
     this.holdBall(c);
     this.ball.v.y = 2.35;
     this.setState('toss');
@@ -309,8 +356,8 @@ export class Match {
     this.ball.v = res.v; this.ball.w = res.w;
     this.ref.serve(c.i);
     c.mode = 'play';
-    c.view.startSwing('saque', 1, 0.3);
-    this.swings.push({ t: this.simT, i: c.i, type: 'saque', side: 1 });
+    c.view.contact(this.ball.p, 'saque', 1);
+    this.contacts.push({ t: this.simT, i: c.i, type: 'saque', side: 1, b: { ...this.ball.p } });
     c.stats.shots++;
     c.stats.topSpeed = Math.max(c.stats.topSpeed, res.speedKmh);
     this.world.fx.setTrailColor(topspinOf(this.ball));
@@ -325,6 +372,9 @@ export class Match {
     const o = this.comps[other(c.i)];
     o.ai?.onOpponentHit(this.simT);
     o.queued = null;
+    o.from = { x: o.pos.x, z: o.pos.z };
+    c.hplan = null;
+    this.planHuman(o);
     // assistência: onde a bola vai quicar do lado do humano
     const fx = this.world.fx;
     fx.marker.visible = false;
@@ -353,6 +403,11 @@ export class Match {
       const srv = this.comps[this.score.server()];
       stepBall(this.ball, dt);
       const y = this.ball.p.y - TABLE.H;
+      if (!this.tossSwing && this.ball.v.y < 0) {
+        this.tossSwing = true;
+        srv.view.startSwing('saque', 1, 0.38);
+        this.swings.push({ t: this.simT, i: srv.i, type: 'saque', side: 1 });
+      }
       if (srv.ai && this.ball.v.y < 0 && y <= 0.2 + (this.rand() - 0.5) * 0.02) {
         const pl = srv.ai.serve();
         this.strikeServe(srv, pl.timing);
@@ -387,7 +442,12 @@ export class Match {
     let tx = c.pos.x, tz = c.pos.z, direct = false;
     const max = c.maxSpeed();
     const serving = (this.state === 'serve' || this.state === 'toss') && this.score.server() === c.i && this.setup.mode !== 'treino';
-    if (c.setup.human && c.input) {
+    if (c.setup.human && c.input && this.autoMove) {
+      // movimento automático: o atleta vai sozinho até a bola; o direcional/mouse só mira
+      if (c.hplan && this.state === 'rally') { if (this.simT >= c.hplan.go) { tx = c.hplan.bodyX; tz = c.sign * c.hplan.bodyZ; } }
+      else if (this.state === 'rally' && this.ref.hitter === c.i) { tx = this.comps[other(c.i)].pos.x * -0.2; tz = c.sign * (TABLE.HL + 0.6); }
+      else if (!serving && this.state !== 'rally') { tx = c.pos.x * 0.9; tz = c.sign * (TABLE.HL + 0.6); }
+    } else if (c.setup.human && c.input) {
       const mv = c.move;
       if (c.input.mouse && !this.twoPlayers && Math.abs(c.input.sx) + Math.abs(c.input.sy) === 0) {
         tx = c.input.mouse.x * 1.7;
@@ -403,7 +463,7 @@ export class Match {
         tx = plan.bodyX; tz = c.sign * plan.bodyZ;
         if (!plan.swingStarted && this.simT >= plan.contactT - 0.16) {
           plan.swingStarted = true;
-          const side: 1 | -1 = (plan.bodyX - c.pos.x) * c.right <= 0.4 ? 1 : -1;
+          const side: 1 | -1 = plan.fh ? 1 : -1;
           c.view.startSwing(plan.shot, side);
           this.swings.push({ t: this.simT, i: c.i, type: plan.shot, side });
         }
@@ -444,6 +504,8 @@ export class Match {
       Audio.play('net', { vol: e.cord ? 0.5 : 0.9 });
       this.ref.net();
       if (e.cord) this.hud.callout('FITA!', 'info', 0.8);
+      const recv = this.comps[other(this.ref.hitter)];
+      if (recv.setup.human) this.planHuman(recv);
       return null;
     }
     Audio.tock(0.8, pan, 0.6);
@@ -452,18 +514,50 @@ export class Match {
   }
 
   // ------------------------------------------------------------------ rebatida
+  /** Geometria da zona de rebatida com o corpo em (bodyX, bodyZ). Devolve o quanto o atleta está esticado (0..1) ou null. */
+  private zone(c: Comp, bodyX: number, bodyZ: number, b: V3, v: V3): number | null {
+    const za = b.z * c.sign, body = bodyZ * c.sign;
+    if (za > body + 0.22) return null; // passou
+    const dxl = (b.x - bodyX) * c.right;
+    const r = c.reach();
+    if (dxl < -(r - 0.08) || dxl > r + 0.22) return null;
+    if (za < body - 0.9 || b.y < TABLE.H - 0.22 || b.y > TABLE.H + 1.15) return null;
+    const ready = v.y < 0 || za >= body - 0.4 || b.y > TABLE.H + 0.42;
+    if (!ready) return null;
+    const ideal = dxl > 0.2 ? FH_OFFSET : BH_OFFSET;
+    return Math.min(1, Math.abs(dxl - ideal) / (r * 0.8));
+  }
+
   private tryHit(c: Comp) {
     if (this.setup.mode === 'treino' && c.i === 1) return;
     if (!this.ref.canHit(c.i)) return;
-    const b = this.ball.p, v = this.ball.v;
-    const za = b.z * c.sign, body = c.pos.z * c.sign;
-    if (za > body + 0.22) return; // passou
-    const dx = b.x - c.pos.x;
-    if (Math.abs(dx) > c.reach()) return;
-    if (za < body - 0.9 || b.y < TABLE.H - 0.22 || b.y > TABLE.H + 1.15) return;
-    const ready = v.y < 0 || za >= body - 0.4 || b.y > TABLE.H + 0.42;
-    if (!ready) return;
-    this.hit(c, Math.abs(dx) / c.reach());
+    const st = this.zone(c, c.pos.x, c.pos.z, this.ball.p, this.ball.v);
+    if (st !== null) this.hit(c, st);
+  }
+
+  /** Plano do humano depois que o adversário bate: ponto de contato, lado e quando a bola entra na zona. */
+  private planHuman(c: Comp) {
+    c.hplan = null;
+    if (!c.setup.human) return;
+    const best = predictContact(this.ball, c.i, TABLE.HL + 0.3, 0.26);
+    if (!best) return;
+    const fh = best.x * c.right > -0.22;
+    const bodyX = best.x - c.right * (fh ? FH_OFFSET : BH_OFFSET);
+    const bodyZ = Math.max(TABLE.HL + 0.16, best.za + 0.32);
+    // tempo de reação do atleta antes de sair andando (como a CPU)
+    const go = this.simT + 0.16 - 0.08 * a01(c.attrs.reflexo);
+    const plan: NonNullable<Comp['hplan']> = { bodyX, bodyZ, fh, hitT: this.simT + best.t, hit: { x: best.x, y: best.y, z: best.za * c.sign }, go };
+    // quando a bola entra de fato na zona com o corpo no lugar planejado
+    let bounced = this.ref.phase === 'receive';
+    simulate(this.ball, 2.5, (b, ev, t) => {
+      for (const e of ev) if (e.type === 'table' && e.side === c.i) bounced = true;
+      if (bounced && this.zone(c, bodyX, bodyZ * c.sign, b.p, b.v) !== null) {
+        plan.hitT = this.simT + t; plan.hit = { ...b.p };
+        return true;
+      }
+      return b.p.y < 0.1 || Math.abs(b.p.z) > TABLE.HL + 3.5;
+    }, STEP);
+    c.hplan = plan;
   }
 
   private hit(c: Comp, stretch: number) {
@@ -475,7 +569,7 @@ export class Match {
       aimX = plan?.aimX ?? (this.rand() * 2 - 1) * 0.5;
       aimDepth = plan?.aimDepth ?? 0.3;
       if (!plan?.swingStarted) {
-        const side: 1 | -1 = (this.ball.p.x - c.pos.x) * c.right > -0.05 ? 1 : -1;
+        const side: 1 | -1 = plan ? (plan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
         c.view.startSwing(type, side, 0.25);
         this.swings.push({ t: this.simT, i: c.i, type, side });
       }
@@ -494,14 +588,21 @@ export class Match {
         timing = this.world.opts.assist ? 0.5 : 0.3;
         timingLabel = 'AUTOMÁTICO';
         cls = 'q-bad';
-        const side: 1 | -1 = (this.ball.p.x - c.pos.x) * c.right > -0.05 ? 1 : -1;
-        c.view.startSwing('bloqueio', side, 0.22);
+        const side: 1 | -1 = c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
+        c.view.startSwing('bloqueio', side, 0.24);
         this.swings.push({ t: this.simT, i: c.i, type: 'bloqueio', side });
       }
       c.queued = null;
     }
+    const sideNow: 1 | -1 = c.ai?.plan ? (c.ai.plan.fh ? 1 : -1) : c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
+    c.view.contact(this.ball.p, type, sideNow);
+    this.contacts.push({ t: this.simT, i: c.i, type, side: sideNow, b: { ...this.ball.p } });
+    c.hplan = null;
     const incomingSpeed = Math.hypot(this.ball.v.x, this.ball.v.y, this.ball.v.z);
-    const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch }, c.attrs, this.rand, c.errMul());
+    const bv = this.ball.v;
+    const moved = Math.hypot(c.pos.x - c.from.x, c.pos.z - c.from.z);
+    const pressure = Math.min(1, Math.max(0, (Math.hypot(bv.x, bv.y, bv.z) - 7) / 8) * 0.45 + Math.min(1, moved / 1.3) * 0.4 + Math.min(1, Math.abs(topspinOf(this.ball)) / 400) * 0.3 + Math.min(0.35, Math.max(0, this.ref.shots - 8) * 0.02));
+    const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure }, c.attrs, this.rand, c.errMul());
     this.ball.v = res.v; this.ball.w = res.w;
     this.ref.hit(c.i);
     c.stats.shots++;
@@ -514,6 +615,8 @@ export class Match {
     if (type === 'smash') { Audio.play(`hit_power${(Math.random() * 2) | 0}`, { vol: 0.9, rate: 1.5, pan }); this.world.rig.shake(0.05); }
     else Audio.play('hit_pop', { vol: 0.55 + Math.min(0.4, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.15 + (type === 'corte' ? -0.08 : 0), pan });
     if (c.setup.human) vibrate(type === 'smash' ? 28 : 14);
+    if (type === 'smash' || (c.setup.human && timing > 0.85)) this.hitStop = type === 'smash' ? 0.07 : 0.045;
+    if (c.setup.human && timing > 0.85 && type !== 'smash') fx.burst(this.tmp, 14, 1.6, 0xffd400);
     if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type], timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
     if (this.setup.mode === 'treino') { this.training.hits++; }
     this.hud.setRally(this.ref.shots >= 4 ? `Rali ${this.ref.shots}` : '');
@@ -622,7 +725,7 @@ export class Match {
     if (this.rec.length < 10) { this.afterPoint(); return; }
     // continua gravando um pouco depois do ponto
     this.setState('replay');
-    this.replayT = this.rec[0].t; this.replayIdx = 0; this.replaySwing = 0;
+    this.replayT = this.rec[0].t; this.replayIdx = 0; this.replaySwing = 0; this.replayContact = 0;
     this.world.rig.mode = 'tv';
     Audio.setRate(0.6);
     this.hud.callout('REPLAY', 'info', 1.2);
@@ -636,13 +739,17 @@ export class Match {
     const f = this.rec[this.replayIdx];
     while (this.replaySwing < this.swings.length && this.swings[this.replaySwing].t <= this.replayT) {
       const s = this.swings[this.replaySwing++];
-      this.comps[s.i].view.startSwing(s.type, s.side, 0.34);
+      this.comps[s.i].view.startSwing(s.type, s.side, s.type === 'saque' ? 0.38 : 0.34);
+    }
+    while (this.replayContact < this.contacts.length && this.contacts[this.replayContact].t <= this.replayT) {
+      const k = this.contacts[this.replayContact++];
+      this.comps[k.i].view.contact(k.b, k.type, k.side);
     }
     this.world.fx.setBall(f.b[0], f.b[1], f.b[2], f.vis);
     this.world.rig.focus.set(f.b[0], f.b[1], f.b[2]);
     this.comps.forEach((c, i) => {
       c.view.root.position.set(f.c[i][0], 0, f.c[i][1]);
-      c.view.update(dt * 0.38, { vx: f.c[i][2], vz: f.c[i][3], mode: 'play' });
+      c.view.update(dt * 0.38, { vx: f.c[i][2], vz: f.c[i][3], mode: 'play', ball: { x: f.b[0], y: f.b[1], z: f.b[2] } });
     });
     const smp = Input.sample(0, this.twoPlayers, dt);
     const skip = this.stateT > 0.3 && (smp.anyPressed || Input.any('Space', 'Enter', 'Escape'));

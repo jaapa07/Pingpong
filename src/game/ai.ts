@@ -16,6 +16,33 @@ export interface AiPlan {
   aimX: number;       // relativo a quem bate (-1..1)
   aimDepth: number;
   swingStarted: boolean;
+  fh: boolean;
+}
+
+/** Distância lateral ideal entre o corpo e a bola no contato (no referencial de quem bate). */
+export const FH_OFFSET = 0.45;
+export const BH_OFFSET = -0.05;
+
+export interface ContactSample { t: number; x: number; y: number; za: number; top: number; b: Ball }
+
+/** Prevê onde a bola pode ser rebatida por `idx` (depois de quicar do lado dele) e escolhe o melhor ponto. */
+export function predictContact(ball: Ball, idx: Pid, prefZ: number, prefH: number): ContactSample | null {
+  const s = idx === 0 ? 1 : -1;
+  const samples: ContactSample[] = [];
+  let bounced = 0;
+  simulate(ball, 2.5, (b, ev, t) => {
+    for (const e of ev) if (e.type === 'table') { if (e.side === idx) bounced++; else if (bounced) bounced = 99; }
+    if (bounced === 1 && Math.sign(b.p.z) === s) samples.push({ t, x: b.p.x, y: b.p.y, za: Math.abs(b.p.z), top: topspinOf(b), b: { p: { ...b.p }, v: { ...b.v }, w: { ...b.w } } });
+    return bounced > 1 || b.p.y < 0.1 || Math.abs(b.p.z) > TABLE.HL + 3.5;
+  }, 1 / 120);
+  if (!samples.length) return null;
+  let best = samples[0], bestScore = -Infinity;
+  for (const smp of samples) {
+    if (smp.za < TABLE.HL - 0.55) continue;
+    const sc = -Math.abs(smp.y - (TABLE.H + prefH)) * 2 - Math.abs(smp.za - prefZ) * 0.8;
+    if (sc > bestScore) { bestScore = sc; best = smp; }
+  }
+  return best;
 }
 
 export class AiBrain {
@@ -52,30 +79,14 @@ export class AiBrain {
   }
 
   private read(ball: Ball, simT: number, oppX: number): AiPlan | null {
-    const s = this.sign;
-    const samples: { t: number; x: number; y: number; za: number; top: number; b: Ball }[] = [];
-    let bounced = 0;
-    simulate(ball, 2.5, (b, ev, t) => {
-      for (const e of ev) if (e.type === 'table') { if (e.side === this.idx) bounced++; else if (bounced) bounced = 99; }
-      if (bounced === 1 && Math.sign(b.p.z) === s) samples.push({ t, x: b.p.x, y: b.p.y, za: Math.abs(b.p.z), top: topspinOf(b), b: { p: { ...b.p }, v: { ...b.v }, w: { ...b.w } } });
-      return bounced > 1 || b.p.y < 0.1 || Math.abs(b.p.z) > TABLE.HL + 3.5;
-    }, 1 / 120);
-    if (!samples.length) return null;
-    const pref = this.homeZ() - 0.3;
-    let best = samples[0], bestScore = -Infinity;
-    for (const smp of samples) {
-      if (smp.za < TABLE.HL - 0.55) continue;
-      const hScore = -Math.abs(smp.y - (TABLE.H + (this.style === 'defensor' ? 0.12 : 0.28))) * 2;
-      const zScore = -Math.abs(smp.za - pref) * 0.8;
-      const sc = hScore + zScore;
-      if (sc > bestScore) { bestScore = sc; best = smp; }
-    }
+    const best = predictContact(ball, this.idx, this.homeZ() - 0.3, this.style === 'defensor' ? 0.12 : 0.28);
+    if (!best) return null;
     // lado: forehand se der
-    const fh = (best.x - 0) * this.right > -0.45 || this.rand() < 0.5;
+    const fh = best.x * this.right > -0.3 || this.rand() < 0.35;
     // leitura imperfeita: bolas rápidas e com muito efeito confundem mais
     const inSpeed = Math.hypot(ball.v.x, ball.v.z);
     const misread = gauss(this.rand) * (0.04 + Math.max(0, inSpeed - 5) * 0.022 + Math.abs(best.top) / 3000) * (1.35 - 0.7 * a01(this.attrs.reflexo)) * this.diff.errMul;
-    const bodyX = best.x + misread - this.right * (fh ? 0.32 : -0.28);
+    const bodyX = best.x + misread - this.right * (fh ? FH_OFFSET : BH_OFFSET);
     const bodyZ = Math.max(TABLE.HL + 0.18, best.za + 0.3);
     const shot = this.chooseShot(best.y - TABLE.H, best.top, best.za, best.b);
     // timing: mais preciso com reflexo alto e dificuldade alta
@@ -89,7 +100,7 @@ export class AiBrain {
     const aimX = Math.max(-1, Math.min(1, (tx / (TABLE.HW * 0.82)) * this.right));
     let aimDepth = 0.2 + this.rand() * 0.8;
     if (shot === 'corte' && this.style !== 'defensor' && this.rand() < 0.55) aimDepth = -0.8;
-    return { bodyX, bodyZ, contactT: simT + best.t, contactY: best.y, shot, timing, aimX, aimDepth, swingStarted: false };
+    return { bodyX, bodyZ, contactT: simT + best.t, contactY: best.y, shot, timing, aimX, aimDepth, swingStarted: false, fh };
   }
 
   private chooseShot(h: number, top: number, za: number, _b: Ball): ShotType {

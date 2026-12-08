@@ -22,6 +22,8 @@ export interface ShotIntent {
   aimDepth: number;  // -1 curta .. 1 longa
   timing: number;    // 0..1 (1 = perfeito)
   stretch: number;   // 0..1 (1 = no limite do alcance)
+  /** Pressão sobre quem bate (0..1): bola rápida, com muito efeito ou que obrigou a correr. */
+  pressure?: number;
 }
 
 export interface ShotResult {
@@ -99,6 +101,8 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
       break;
   }
   err *= errMul;
+  // a pressão vale para todos (inclusive a CPU mais forte): é o que decide os ralis longos
+  err += (intent.pressure ?? 0) * 0.09 * (1.25 - 0.6 * a01(attrs.reflexo));
   tx += gauss(rand) * err * 1.1;
   tz += fwd * (gauss(rand) * err * 0.9 + biasDepth);
 
@@ -122,6 +126,18 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
   const quality = Math.max(0, Math.min(1, 1 - err * 3));
   shotDebug.last = { type: intent.type, timing: +intent.timing.toFixed(2), stretch: +intent.stretch.toFixed(2), err: +err.toFixed(3), from: [+ball.p.x.toFixed(2), +(ball.p.y - TABLE.H).toFixed(2), +ball.p.z.toFixed(2)], tgt: [+tx.toFixed(2), +tz.toFixed(2)], inTop: Math.round(incomingTop), lift: +lift.toFixed(2) };
   return { v, w, quality, risk: err, speedKmh };
+}
+
+/** Ponto da mesa adversária para onde a mira aponta (sem o erro do golpe). Usado pelo marcador de mira. */
+export function aimPoint(hitter: Pid, type: ShotType | ServeType, aimX: number, aimDepth: number): { x: number; z: number } {
+  const fwd = hitter === 0 ? -1 : 1, right = hitter === 0 ? 1 : -1;
+  const t = (aimDepth + 1) / 2;
+  if (type === 'rapido' || type === 'curto' || type === 'lateral') {
+    const depth = type === 'rapido' ? 0.85 + 0.12 * t : type === 'curto' ? 0.42 + 0.16 * t : 0.55 + 0.35 * t;
+    return { x: right * aimX * TABLE.HW * 0.75, z: fwd * TABLE.HL * depth };
+  }
+  const prof = PROFILES[type];
+  return { x: right * aimX * TABLE.HW * 0.82, z: fwd * TABLE.HL * (prof.depth[0] + (prof.depth[1] - prof.depth[0]) * t) };
 }
 
 export interface ServeIntent { type: ServeType; aimX: number; aimDepth: number; timing: number }

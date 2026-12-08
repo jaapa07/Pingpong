@@ -117,7 +117,7 @@ export const DIFFICULTIES: Difficulty[] = [
   { id: 'iniciante', name: 'Iniciante', attrBonus: -22, errMul: 1.7, reaction: 0.3 },
   { id: 'amador', name: 'Amador', attrBonus: -8, errMul: 1.2, reaction: 0.2 },
   { id: 'pro', name: 'Profissional', attrBonus: 0, errMul: 1, reaction: 0.13 },
-  { id: 'lenda', name: 'Lenda', attrBonus: 8, errMul: 0.7, reaction: 0.08 },
+  { id: 'lenda', name: 'Lenda', attrBonus: 8, errMul: 0.78, reaction: 0.08 },
 ];
 
 export interface Tournament {

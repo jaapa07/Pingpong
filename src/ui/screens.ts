@@ -464,7 +464,8 @@ export class Screens {
           <h3>Dificuldade padrão</h3>${seg('difficulty', o.difficulty, DIFFICULTIES.map((d) => [d.id, d.name]))}
           <h3>Câmera</h3>${seg('camera', o.camera, [['atras', 'Atrás'], ['alta', 'Alta'], ['dinamica', 'Dinâmica']])}
           <h3>Gráficos</h3>${seg('quality', o.quality, [['alta', 'Alta'], ['baixa', 'Leve']])}
-          <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mostrar quique'], [false, 'Sem marcador']])}
+          <h3>Movimento</h3>${seg('movement', o.movement, [['auto', 'Automático (só mira)'], ['manual', 'Manual']])}
+          <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mira e timing'], [false, 'Sem marcadores']])}
           ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
           ${seg('shake', o.shake, [[true, 'Tremor no smash'], [false, 'Sem tremor']])}
           ${canFullscreen() ? `<h3>Tela</h3><div class="seg"><button data-fs>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</button></div>` : ''}
@@ -491,18 +492,18 @@ export class Screens {
         <section>
           <h3>Controles</h3>
           <table class="keys"><tbody>
-            <tr><th>Mover</th><td>Mouse, W A S D / setas, analógico ou toque</td></tr>
+            <tr><th>Movimento</th><td><b>Automático</b> (padrão): o atleta corre sozinho até a bola. No modo <b>Manual</b> (Opções) você move com mouse, W A S D / setas, analógico ou toque.</td></tr>
             <tr><th>Topspin</th><td>Clique esquerdo · J · Espaço · botão A</td></tr>
             <tr><th>Corte (backspin)</th><td>Clique direito · K · botão B</td></tr>
             <tr><th>Smash</th><td>Roda do mouse para cima · L · botão X/Y</td></tr>
             <tr><th>Flick</th><td>I · botão LB/RB</td></tr>
-            <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: o movimento no contato.</td></tr>
+            <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: aponte para onde quer jogar. O alvo azul na mesa mostra a mira.</td></tr>
             <tr><th>Saque</th><td>Golpe escolhe o tipo e lança a bola · aperte de novo na faixa amarela</td></tr>
             <tr><th>Pausa</th><td>Esc · P · botão Start</td></tr>
           </tbody></table>
           <h3>No celular</h3>
           <table class="keys"><tbody>
-            <tr><th>Mover e mirar</th><td>Analógico à esquerda: a direção no contato é a mira</td></tr>
+            <tr><th>Mirar</th><td>Analógico à esquerda (no modo Manual, também move)</td></tr>
             <tr><th>Golpes</th><td>Botões à direita: TOP, CORTE, SMASH e FLICK</td></tr>
             <tr><th>Saque</th><td>TOP = rápido · CORTE = curto · SMASH = com efeito; toque de novo na faixa amarela</td></tr>
             <tr><th>Tela</th><td>Jogue com o celular na horizontal; o botão II pausa</td></tr>
@@ -511,12 +512,13 @@ export class Screens {
         <section>
           <h3>Golpes</h3>
           <ul class="tips">
-            <li><b>Timing:</b> aperte o golpe um pouco antes da bola chegar. "PERFEITO" dá mais velocidade e precisão.</li>
+            <li><b>Timing:</b> aperte quando o anel branco que encolhe encaixar no anel do ponto de contato (ele fica dourado). "PERFEITO" dá mais velocidade e precisão.</li>
+            <li><b>Pressão:</b> bola rápida, com muito efeito ou que obriga a correr aumenta o erro de quem devolve. Abra o ângulo para forçar o erro.</li>
             <li><b>Topspin</b> é o ataque padrão: rápido e cai com o efeito. Rastro vermelho.</li>
             <li><b>Corte</b> é seguro contra backspin e saque curto. Rastro azul. Cortar uma bola com muito topspin faz ela subir.</li>
             <li><b>Smash</b> só funciona com a bola alta. Bola baixa vai para a rede ou para fora.</li>
             <li><b>Bloqueio</b> automático acontece se você não apertar nada: fraco, mas devolve.</li>
-            <li>Bater no limite do alcance aumenta o erro. Posicione-se antes.</li>
+            <li>No modo Manual, bater no limite do alcance aumenta o erro. Posicione-se antes.</li>
           </ul>
           <h3>Regras</h3>
           <ul class="tips">

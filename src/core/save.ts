@@ -9,7 +9,8 @@ export interface Options {
   quality: 'baixa' | 'alta';
   camera: 'atras' | 'alta' | 'dinamica';
   speed: number;        // ritmo do jogo (escala de tempo)
-  assist: boolean;      // mostra onde a bola vai chegar
+  assist: boolean;      // mostra onde a bola vai chegar, a mira e o anel de timing
+  movement: 'auto' | 'manual'; // auto: o atleta vai até a bola e o direcional só mira
   replays: boolean;
   shake: boolean;
   difficulty: string;
@@ -17,7 +18,7 @@ export interface Options {
 
 export const DEFAULT_OPTIONS: Options = {
   music: 0.45, sfx: 0.9, crowd: 0.6, voice: 0.9,
-  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, replays: true, shake: true, difficulty: 'amador',
+  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: true, difficulty: 'amador',
 };
 
 const KEY_OPT = 'mesa-de-ouro:opcoes';

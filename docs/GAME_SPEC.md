@@ -101,17 +101,37 @@ O timing do saque mede a distância entre a altura de contato e 20 cm acima do t
 Um atleta pode rebater quando:
 - a bola já quicou uma vez do lado dele (fase `receive`)
 - ela está até 0,9 m à frente do corpo e no máximo 0,22 m atrás dele
-- a distância lateral está dentro do alcance (0,66 a 0,78 m, conforme a velocidade)
+- a distância lateral (no referencial de quem bate) fica entre −(alcance − 0,08) e alcance + 0,22 m. O alcance vai de 0,62 a 0,74 m, conforme a velocidade
 - a altura fica entre 22 cm abaixo e 1,15 m acima do tampo
 
 O contato acontece quando a bola está descendo, chega perto do corpo ou está alta. Se a bola passar do corpo sem contato, é ponto do adversário.
+
+**Esticada:** a distância até a posição ideal da bola: 0,45 m à direita do corpo no forehand (`FH_OFFSET`) e 0,05 m à esquerda no backhand (`BH_OFFSET`). Ela soma `esticada² × 0,12` ao erro.
+
+**Pressão (0 a 1):** é a soma de quatro fatores:
+- velocidade da bola que chega acima de 7 m/s (peso 0,45)
+- distância que o atleta correu desde o golpe do adversário (peso 0,4)
+- spin recebido (peso 0,3)
+- tamanho do rali acima de 8 golpes (+0,02 por golpe, até 0,35)
+
+Ela soma `pressão × 0,09 × (1,25 − 0,6 × reflexo)` ao erro. Esse termo vem depois do multiplicador de dificuldade, então vale também para a CPU mais forte. É o que decide os ralis longos e premia abrir o ângulo.
+
+## 6b. Movimento do jogador
+
+- **Automático** (padrão): quando o adversário bate, o jogo prevê o ponto de contato com a mesma física (`predictContact`). Depois de uma reação de 0,08 a 0,16 s (conforme o reflexo), o atleta corre até lá na velocidade dos atributos. A direção (teclado, analógico, toque) e a posição do mouse servem só para mirar.
+- **Manual:** o jogador move o atleta. A mira vem da direção segurada no contato ou do movimento do mouse.
+
+**Ajudas visuais** (opção Ajudas):
+- **Mira:** um alvo azul mostra na mesa adversária o ponto mirado (`aimPoint`), sem o erro.
+- **Timing:** o jogo simula a bola até ela entrar na zona de rebatida. No ponto de contato, um anel encolhe até encaixar no anel-alvo 0,15 s antes do contato, que é o momento ideal de apertar. O anel fica dourado na janela ideal e verde depois de apertar.
+- **Golpe perfeito e smash:** câmera lenta curta (*hitstop*) e faíscas douradas.
 
 ## 7. IA (`src/game/ai.ts`)
 
 1. **Reação:** espera `reaction × (1,3 − 0,6 × reflexo)` depois do golpe do adversário.
 2. **Leitura:** simula a trajetória com a física do jogo e escolhe o ponto de contato ideal: altura de 28 cm (12 cm para o defensor) e profundidade preferida do estilo.
 3. **Erro de leitura:** desvio lateral que cresce com a velocidade e o spin da bola e diminui com o reflexo.
-4. **Posição:** forehand sempre que possível. O corpo fica 0,3 m atrás do contato.
+4. **Posição:** forehand sempre que possível. O corpo fica 0,45 m ao lado da bola no forehand (0,05 m no backhand) e 0,3 m atrás do contato.
 5. **Golpe:**
 
 | Situação | Escolha |
@@ -130,7 +150,7 @@ O contato acontece quando a bola está descendo, chega perto do corpo ou está a
 | Iniciante | −22 | 1,7 | 0,30 s |
 | Amador | −8 | 1,2 | 0,20 s |
 | Profissional | 0 | 1,0 | 0,13 s |
-| Lenda | +8 | 0,7 | 0,08 s |
+| Lenda | +8 | 0,78 | 0,08 s |
 
 Na carreira o bônus é 0: a força vem só dos atributos do adversário. A dificuldade escolhida nas opções ajusta só o erro e a reação.
 
@@ -154,6 +174,19 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
 - **Salvamento:** `localStorage` (`mesa-de-ouro:carreira-v1`).
 
 ## 9. Apresentação
+
+- **Atletas (`src/render/athlete.ts`):**
+  - **Esqueleto:** feito por pontos, com IK de dois ossos em braços e pernas. Coxa 0,44 m, canela 0,43 m, braço 0,29 m, antebraço 0,26 m.
+  - **Pés:** ficam plantados e dão um passo quando o corpo se afasta mais de 11 a 16 cm da base. O passo dura de 0,10 a 0,17 s e tem um arco de 6,5 cm. Só um pé se move por vez, e o quadril fica entre os pés.
+  - **Golpes:** são trajetórias da lâmina em volta do ponto de contato:
+    - Fases: preparação (0 a 38%), aceleração até o contato (50%), finalização (até 74%) e retorno.
+    - O ponto de contato segue a bola quando ela chega perto. No contato real, a animação sincroniza e trava na bola (`contact()`).
+    - A face da raquete é calculada a cada quadro: borracha vermelha no forehand e preta no backhand. A face fica fechada no topspin e no smash e aberta no corte.
+    - O tronco e o quadril giram com o golpe.
+  - **Cabeça:** acompanha a bola.
+  - **Saque:** a bola fica na palma da mão livre, que sobe no lançamento. O golpe começa no topo do lançamento.
+  - **Comemoração e derrota:** soco no ar com pulos na comemoração; ombros caídos e cabeça baixa na derrota.
+  - **Visual:** rosto, cabelo, camisa com gola, faixas laterais e número nas costas, short, meião, tênis e munhequeira.
 
 - **Câmeras:**
 

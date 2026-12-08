@@ -15,6 +15,12 @@ export class Fx {
   private sparkLife: number[] = [];
   marker: THREE.Mesh;
   contact: THREE.Mesh;
+  /** Mira: onde o próximo golpe deve cair na mesa adversária. */
+  aim = new THREE.Group();
+  /** Sinal de timing: anel que encolhe até encaixar no anel-alvo no momento ideal de apertar. */
+  private timing = new THREE.Group();
+  private timingOuter: THREE.Mesh;
+  private timingInner: THREE.Mesh;
   private confetti: THREE.InstancedMesh | null = null;
   private confettiState: { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3 }[] = [];
 
@@ -45,6 +51,56 @@ export class Fx {
     this.contact.rotation.x = -Math.PI / 2;
     this.contact.visible = false;
     this.group.add(this.contact);
+
+    const aimMat = new THREE.MeshBasicMaterial({ color: 0x5fe3ff, transparent: true, opacity: 0.85, depthWrite: false });
+    const aimRing = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.135, 32), aimMat);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), aimMat);
+    this.aim.add(aimRing, dot);
+    for (let i = 0; i < 4; i++) {
+      const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.016, 0.06), aimMat);
+      const a = (i * Math.PI) / 2;
+      tick.position.set(Math.cos(a) * 0.18, Math.sin(a) * 0.18, 0);
+      tick.rotation.z = a + Math.PI / 2;
+      this.aim.add(tick);
+    }
+    this.aim.rotation.x = -Math.PI / 2;
+    this.aim.visible = false;
+    this.aim.renderOrder = 2;
+    this.group.add(this.aim);
+
+    this.timingInner = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.072, 36), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false, depthTest: false }));
+    this.timingOuter = new THREE.Mesh(new THREE.RingGeometry(0.066, 0.08, 36), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+    this.timing.add(this.timingInner, this.timingOuter);
+    this.timing.visible = false;
+    this.timing.renderOrder = 5;
+    this.timingInner.renderOrder = 5; this.timingOuter.renderOrder = 6;
+    this.group.add(this.timing);
+  }
+
+  /** Mostra a mira na mesa. */
+  showAim(x: number, z: number, on: boolean) {
+    this.aim.visible = on;
+    if (on) this.aim.position.set(x, TABLE.H + 0.006, z);
+  }
+
+  /**
+   * Anel de timing no ponto de contato. k = tempo até o momento ideal de apertar (s): > 0 encolhendo,
+   * perto de 0 = agora (dourado), < 0 = passou (some).
+   */
+  showTiming(p: THREE.Vector3 | null, k: number, cam: THREE.Camera, pressed = false) {
+    if (!p || k < -0.12) { this.timing.visible = false; return; }
+    this.timing.visible = true;
+    this.timing.position.copy(p);
+    this.timing.quaternion.copy(cam.quaternion);
+    const now = Math.abs(k) < 0.04;
+    const scale = 1 + Math.max(0, k) * 6;
+    this.timingOuter.scale.setScalar(scale);
+    const om = this.timingOuter.material as THREE.MeshBasicMaterial, im = this.timingInner.material as THREE.MeshBasicMaterial;
+    const col = pressed ? 0x7fe0a0 : now ? 0xffd400 : 0xffffff;
+    om.color.setHex(col); im.color.setHex(now || pressed ? col : 0xffffff);
+    om.opacity = Math.min(0.95, 0.3 + (1 - Math.min(1, Math.max(0, k) / 0.6)) * 0.7) * (k < 0 ? Math.max(0, 1 + k / 0.12) : 1);
+    im.opacity = 0.75 * (k < 0 ? Math.max(0, 1 + k / 0.12) : 1);
+    this.timingInner.scale.setScalar(now ? 1.15 : 1);
   }
 
   setBall(x: number, y: number, z: number, visible = true) {
