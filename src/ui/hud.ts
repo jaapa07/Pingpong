@@ -1,0 +1,118 @@
+// HUD da partida (DOM): placar, chamadas, info do golpe, medidor de saque, dicas e controles de toque.
+import { Input } from '../core/input';
+import type { ShotType } from '../game/shots';
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+};
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+export class Hud {
+  root = el('div', 'hud hidden');
+  private board = el('div', 'sb');
+  private rows: HTMLElement[] = [];
+  private call = el('div', 'callout');
+  private sub = el('div', 'subcall');
+  private shot = el('div', 'shotinfo');
+  private meter = el('div', 'meter hidden', '<div class="meter-fill"></div><div class="meter-ideal"></div><span>SAQUE</span>');
+  private hint = el('div', 'hint');
+  private stats = el('div', 'rally');
+  private touch = el('div', 'touch hidden');
+  private callTimer = 0;
+  private shotTimer = 0;
+  private pauseBtn = el('button', 'pausebtn', 'II');
+  onPause: (() => void) | null = null;
+
+  constructor(parent: HTMLElement) {
+    for (let i = 0; i < 2; i++) {
+      const r = el('div', 'sb-row', '<span class="sb-serve"></span><span class="sb-flag"></span><span class="sb-name"></span><span class="sb-games"></span><span class="sb-pts"></span>');
+      this.rows.push(r);
+      this.board.append(r);
+    }
+    this.pauseBtn.setAttribute('aria-label', 'Pausar');
+    this.pauseBtn.addEventListener('click', () => this.onPause?.());
+    this.root.append(this.board, this.call, this.sub, this.shot, this.meter, this.hint, this.stats, this.touch, this.pauseBtn);
+    parent.append(this.root);
+    this.buildTouch();
+  }
+
+  private buildTouch() {
+    const stick = el('div', 'stick', '<div class="knob"></div>');
+    const knob = stick.firstElementChild as HTMLElement;
+    let id = -1, cx = 0, cy = 0;
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      const dx = (e.clientX - cx) / 50, dy = (e.clientY - cy) / 50;
+      const m = Math.min(1, Math.hypot(dx, dy)) / (Math.hypot(dx, dy) || 1);
+      Input.touch.sx = dx * m; Input.touch.sy = -dy * m;
+      knob.style.transform = `translate(${dx * m * 40}px, ${dy * m * 40}px)`;
+    };
+    stick.addEventListener('pointerdown', (e) => {
+      id = e.pointerId; const r = stick.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2;
+      Input.touch.active = true; stick.setPointerCapture(id); move(e);
+    });
+    stick.addEventListener('pointermove', move);
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; Input.touch.sx = Input.touch.sy = 0; knob.style.transform = ''; };
+    stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+    const btns = el('div', 'tbtns');
+    const mk = (label: string, shot: ShotType, cls: string) => {
+      const b = el('button', 'tbtn ' + cls, label);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Input.touch.btn = shot; Input.touch.active = true; });
+      btns.append(b);
+    };
+    mk('SMASH', 'smash', 'b-smash'); mk('CORTE', 'corte', 'b-corte'); mk('TOP', 'topspin', 'b-top');
+    this.touch.append(stick, btns);
+  }
+
+  showBoard(on: boolean) { this.board.classList.toggle('hidden', !on); }
+  show(on: boolean) { this.root.classList.toggle('hidden', !on); }
+  showTouch(on: boolean) { this.touch.classList.toggle('hidden', !on); }
+
+  setPlayers(names: [string, string], flags: [string, string], colors: [number, number]) {
+    this.rows.forEach((r, i) => {
+      (r.querySelector('.sb-name') as HTMLElement).textContent = names[i];
+      (r.querySelector('.sb-flag') as HTMLElement).textContent = flags[i];
+      r.style.setProperty('--pc', '#' + colors[i].toString(16).padStart(6, '0'));
+    });
+  }
+
+  setScore(points: [number, number], games: [number, number], server: 0 | 1 | -1) {
+    this.rows.forEach((r, i) => {
+      (r.querySelector('.sb-pts') as HTMLElement).textContent = String(points[i]);
+      (r.querySelector('.sb-games') as HTMLElement).textContent = String(games[i]);
+      r.classList.toggle('serving', server === i);
+    });
+  }
+
+  callout(text: string, kind: 'big' | 'info' | 'good' | 'bad' = 'big', dur = 1.4, sub = '') {
+    this.call.textContent = text;
+    this.call.className = 'callout show ' + kind;
+    this.sub.textContent = sub;
+    this.sub.className = 'subcall' + (sub ? ' show' : '');
+    this.callTimer = dur;
+  }
+
+  shotInfo(label: string, quality: string, speed: number, spinRpm: number, cls: string) {
+    this.shot.innerHTML = `<b>${esc(label)}</b><i class="${cls}">${esc(quality)}</i><span>${Math.round(speed)} km/h · ${Math.round(spinRpm)} rpm</span>`;
+    this.shot.className = 'shotinfo show';
+    this.shotTimer = 1.6;
+  }
+
+  serveMeter(on: boolean, value = 0, ideal = 0.6) {
+    this.meter.classList.toggle('hidden', !on);
+    if (!on) return;
+    (this.meter.querySelector('.meter-fill') as HTMLElement).style.height = `${Math.max(0, Math.min(1, value)) * 100}%`;
+    (this.meter.querySelector('.meter-ideal') as HTMLElement).style.bottom = `${ideal * 100}%`;
+  }
+
+  setHint(text: string) { this.hint.textContent = text; this.hint.classList.toggle('show', !!text); }
+  setRally(text: string) { this.stats.textContent = text; }
+
+  update(dt: number) {
+    if (this.callTimer > 0) { this.callTimer -= dt; if (this.callTimer <= 0) { this.call.classList.remove('show'); this.sub.classList.remove('show'); } }
+    if (this.shotTimer > 0) { this.shotTimer -= dt; if (this.shotTimer <= 0) this.shot.classList.remove('show'); }
+  }
+}

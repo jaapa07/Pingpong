@@ -1,0 +1,71 @@
+# MESA DE OURO — Tênis de mesa competitivo 3D
+
+Jogo de tênis de mesa (ping pong) em 3D, feito com **Three.js + TypeScript + Vite**, no mesmo padrão do *Grand Slam Arcade*: física de verdade, regras oficiais, CPU com estilos de jogo, carreira com ranking mundial, replays e interface 100% HTML/CSS.
+
+**Jogar online:** https://jaapa07.github.io/pingpong/ (o GitHub Pages publica a cada push no `main`).
+
+## Rodar
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Outros comandos: `npm test` (regras e física), `npm run typecheck`, `npm run build` (gera `dist/`).
+
+## Modos
+
+| Modo | O que é |
+|---|---|
+| **Carreira** | Crie seu atleta (nome, país, estilo, visual e atributos) e suba do nº 64 ao nº 1 do mundo. Seis torneios por temporada, com chave, rodadas, pontos de ranking, XP, prêmios e títulos. O ranking libera os eventos maiores. O XP melhora os atributos. Tudo fica salvo no navegador. |
+| **Partida rápida** | Você contra um dos 8 rivais. Escolha a arena, o formato (1 game ou melhor de 3, 5 ou 7) e a dificuldade (Iniciante, Amador, Profissional, Lenda). |
+| **2 jogadores** | Duas pessoas no mesmo teclado, ou com dois controles, com câmera lateral. |
+| **Treino** | Uma máquina lança bolas com efeitos variados. Acerte o alvo amarelo em 60 segundos, com combo e recorde. |
+
+## Controles
+
+| Ação | Teclado | Mouse | Controle | Toque |
+|---|---|---|---|---|
+| Mover | W A S D / setas | posição do mouse | analógico | analógico virtual |
+| Topspin | J ou Espaço | clique esquerdo | A | TOP |
+| Corte (backspin) | K | clique direito | B | CORTE |
+| Smash | L | roda para cima | X / Y | SMASH |
+| Flick | I | — | LB / RB | — |
+| Mirar | direção segurada no contato (↑ fundo, ↓ curta) | movimento do mouse no contato | analógico | analógico |
+| Saque | golpe escolhe o tipo e lança a bola, aperte de novo na faixa amarela | igual | igual | igual |
+| Pausa | Esc ou P | botão II | Start | botão II |
+
+No modo 2 jogadores: **J1** usa W A S D com F (topspin), G (corte), H (smash) e T (flick). **J2** usa as setas com M ou 1 (topspin), vírgula ou 2 (corte), ponto ou 3 (smash) e barra ou 5 (flick).
+
+**Dica:** aperte o golpe um pouco antes de a bola chegar. O timing aparece na tela (PERFEITO, BOM, ATRASADO, ADIANTADO) e muda a velocidade e a precisão do golpe. Se você não apertar nada, o atleta faz um bloqueio automático, que é fraco.
+
+## O que tem
+
+- **Física:** gravidade, arrasto do ar, efeito Magnus (topspin, backspin e sidespin) e quique com atrito, que troca spin por velocidade: o topspin acelera e o backspin freia. Tem colisão com a rede e com a fita. Um solver inverso faz cada golpe cair onde foi mirado, passando por cima da rede, e um solver de saque garante o quique nos dois lados.
+- **Regras oficiais:** game até 11 com 2 de vantagem, melhor de N, 2 saques para cada, alternância a cada ponto no 10–10, troca do primeiro sacador a cada game, let no saque que toca a rede, dois quiques, bola fora e troca de lado aos 5 pontos do game decisivo.
+- **Golpes:** topspin, corte, smash, bloqueio e flick, cada um com velocidade, spin, profundidade e risco próprios. O erro cresce com timing ruim, golpe esticado, bola difícil e golpe errado para a bola (cortar topspin pesado faz a bola subir, smash em bola baixa vai para a rede). Também depende do atributo Controle.
+- **3 tipos de saque:** rápido (longo, com topspin), curto (com backspin) e com efeito lateral.
+- **IA:** prevê a trajetória com a mesma física do jogo, se posiciona com reação e leitura imperfeitas e escolhe o golpe conforme o estilo (atacante, equilibrado ou defensor), a altura da bola e o spin recebido. Mira longe do adversário. A força dela depende dos atributos e da dificuldade.
+- **8 rivais fictícios** com estilo, apelido, biografia e atributos: Lúcia Ferraz, Diego Paredes, Ana Kowalska, Omar Haddad, Sofia Reinholt, Viktor Brann, Kenji Arata e Mei Lanxi (a nº 1). A carreira gera mais 55 atletas para completar o ranking.
+- **3 arenas:** Clube Vila Esperança (piso de madeira), Arena Neon (luz baixa e neon) e Ginásio Ouro (arquibancada lotada e feixes de luz). Todas têm placas de patrocinadores fictícios, telão com o placar ao vivo, juiz e torcida animada.
+- **Apresentação:** atletas 3D com animação de deslocamento, golpes de forehand e backhand, saque e comemoração. Rastro da bola com a cor do spin (vermelho para topspin, azul para backspin, dourado para smash), faíscas no impacto, anéis no quique e marcador de onde a bola vai quicar (assistência). Tem replay em câmera lenta com ângulo de TV nos melhores pontos, close no vencedor e confete na vitória.
+- **HUD:** placar com games e indicador de saque, chamadas (GAME POINT, MATCH POINT, IGUAL, LET, FITA, TROCA DE LADO), velocidade em km/h, spin em rpm, medidor de saque e contador de rali.
+- **Áudio:** batida na raquete pela intensidade, "toc" da mesa sintetizado, rede, torcida que reage ao tamanho do rali, aplausos, locução, música e jingles.
+- **Opções:** volumes, ritmo do jogo (Lento, Normal, Rápido, Real), dificuldade padrão, câmera (Atrás, Alta, Dinâmica), gráficos, assistência, replays e tremor de tela. Fica tudo salvo.
+- **Celular:** controles de toque automáticos e layout adaptado. A resolução cai sozinha se o FPS ficar baixo.
+
+## Estrutura
+
+```
+src/
+  core/    áudio (Web Audio), entrada (teclado, mouse, toque, gamepad), salvamento
+  data/    rivais, arenas, torneios, dificuldades
+  game/    physics, rules (placar + árbitro), shots, ai, match, career
+  render/  atleta 3D procedural, câmera, efeitos, texturas em canvas
+  world/   arena e torcida instanciada
+  ui/      telas, HUD, CSS e fontes
+tests/     regras e física (vitest)
+docs/      GAME_SPEC.md: design do jogo
+```
+
+Créditos e licenças: `public/assets/CREDITS.md`, também na tela **Créditos** dentro do jogo.

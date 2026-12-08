@@ -1,0 +1,524 @@
+// Telas (DOM): título, menu, configuração das partidas, carreira, opções, pausa, resultado, ajuda e créditos.
+import { Audio } from '../core/audio';
+import { saveOptions, type Options } from '../core/save';
+import {
+  ARENAS, ATTR_LABEL, COUNTRIES, DIFFICULTIES, HAIR_COLORS, overall, RIVALS, SHIRT_COLORS, SKIN_COLORS, STYLE_LABEL, TOURNAMENTS,
+  type Athlete, type Attrs, type Style,
+} from '../data/content';
+import {
+  closeTournament, currentMatch, deleteCareer, eligible, entry, loadCareer, me, newCareer, opponentId, PLAYER_ID, rankOf, roundName,
+  upgrade, upgradeCost, type CareerSave,
+} from '../game/career';
+import type { MatchResult, MatchSetup } from '../game/match';
+
+const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
+
+export interface App {
+  opts: Options;
+  startMatch: (setup: MatchSetup, after: (r: MatchResult) => void) => void;
+  applyOptions: () => void;
+}
+
+const DEFAULT_ME: Athlete = {
+  id: 'voce', name: 'Você', nick: '', country: 'BRA', style: 'equilibrado',
+  attrs: { forca: 72, efeito: 72, controle: 72, velocidade: 72, reflexo: 72 },
+  look: { skin: 0xe0b48c, hair: 0x3a2416, hairStyle: 'curto', shirt: 0xf5c400, shorts: 0x111111, trim: 0x18a058 },
+  bio: '',
+};
+
+function attrBars(a: Attrs) {
+  return (Object.keys(ATTR_LABEL) as (keyof Attrs)[]).map((k) =>
+    `<div class="bar"><span>${ATTR_LABEL[k]}</span><i><b style="width:${a[k]}%"></b></i><em>${a[k]}</em></div>`).join('');
+}
+
+function avatar(a: Athlete, size = 54) {
+  return `<span class="avatar" style="--s:${size}px;--shirt:${hex(a.look.shirt)};--skin:${hex(a.look.skin)};--hair:${hex(a.look.hair)};--trim:${hex(a.look.trim)}"><i class="av-hair"></i><i class="av-head"></i><i class="av-body"></i></span>`;
+}
+
+export class Screens {
+  root: HTMLElement;
+  private stack: (() => void)[] = [];
+  private career: CareerSave | null = null;
+  private lastSetup: MatchSetup | null = null;
+
+  constructor(parent: HTMLElement, private app: App) {
+    this.root = document.createElement('div');
+    this.root.className = 'screens';
+    parent.append(this.root);
+    addEventListener('keydown', (e) => {
+      if (this.root.classList.contains('hidden')) return;
+      if (e.code === 'Escape' && this.stack.length > 1) { e.preventDefault(); this.back(); }
+    });
+  }
+
+  hide() { this.root.classList.add('hidden'); this.root.innerHTML = ''; }
+
+  private render(html: string, cls = '') {
+    this.root.classList.remove('hidden');
+    this.root.innerHTML = `<div class="panel ${cls}">${html}</div>`;
+    this.root.querySelectorAll('button').forEach((b) => b.addEventListener('pointerenter', () => Audio.play('ui_move', { vol: 0.25 })));
+    const first = this.root.querySelector<HTMLElement>('[data-focus], button.primary, button');
+    first?.focus({ preventScroll: true });
+  }
+  private on(sel: string, fn: (el: HTMLElement) => void) {
+    this.root.querySelectorAll<HTMLElement>(sel).forEach((el) => el.addEventListener('click', () => { Audio.play('ui_ok', { vol: 0.4 }); fn(el); }));
+  }
+  private push(fn: () => void) { this.stack.push(fn); fn(); }
+  private back() { Audio.play('ui_back', { vol: 0.4 }); this.stack.pop(); const f = this.stack[this.stack.length - 1]; if (f) f(); }
+  private reset(fn: () => void) { this.stack = [fn]; fn(); }
+
+  // ----------------------------------------------------------------- título e menu
+  title() {
+    this.stack = [];
+    this.render(`
+      <div class="title">
+        <div class="logo"><span class="ball"></span><h1>MESA<br>DE OURO</h1></div>
+        <p class="tag">Tênis de mesa competitivo em 3D</p>
+        <button class="primary big" data-go>Jogar</button>
+        <p class="small">Clique, toque ou aperte Enter</p>
+      </div>`, 'center clear');
+    const go = () => { Audio.unlock(); Audio.play('ui_start', { vol: 0.6 }); Audio.playMusic('music_menu'); this.reset(() => this.menu()); };
+    this.on('[data-go]', go);
+  }
+
+  menu() {
+    const c = loadCareer();
+    this.render(`
+      <h2 class="logo-small">MESA DE OURO</h2>
+      <div class="menu">
+        <button class="primary" data-m="carreira"><b>Carreira</b><span>${c ? `Temporada ${c.season} · nº ${rankOf(c)} do mundo` : 'Do nº 64 ao topo do ranking mundial'}</span></button>
+        <button data-m="rapida"><b>Partida rápida</b><span>Escolha adversário, arena e formato</span></button>
+        <button data-m="dois"><b>2 jogadores</b><span>Mesmo teclado ou dois controles</span></button>
+        <button data-m="treino"><b>Treino</b><span>Máquina de bolas e alvos: 60 segundos</span></button>
+        <button data-m="ajuda"><b>Como jogar</b><span>Controles, golpes e regras</span></button>
+        <button data-m="opcoes"><b>Opções</b><span>Som, gráficos, câmera e ritmo</span></button>
+        <button data-m="creditos"><b>Créditos</b><span>Equipe, sons e licenças</span></button>
+      </div>`, 'menu-panel');
+    this.on('[data-m]', (el) => {
+      const m = el.dataset.m!;
+      if (m === 'carreira') this.push(() => this.careerHome());
+      if (m === 'rapida') this.push(() => this.quickSetup());
+      if (m === 'dois') this.push(() => this.twoSetup());
+      if (m === 'treino') this.startTraining();
+      if (m === 'ajuda') this.push(() => this.help());
+      if (m === 'opcoes') this.push(() => this.options());
+      if (m === 'creditos') this.push(() => this.credits());
+    });
+  }
+
+  // ----------------------------------------------------------------- partida rápida
+  private quick = { opp: 'lucia', arena: 'clube', bestOf: 3, diff: '' };
+  quickSetup() {
+    const q = this.quick;
+    if (!q.diff) q.diff = this.app.opts.difficulty;
+    const opp = RIVALS.find((r) => r.id === q.opp)!;
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Partida rápida</h2></header>
+      <div class="setup">
+        <section>
+          <h3>Adversário</h3>
+          <div class="cards">${RIVALS.map((r) => `
+            <button class="card ${r.id === q.opp ? 'sel' : ''}" data-opp="${r.id}">
+              ${avatar(r)}<b>${esc(r.name)}</b><span>${r.country} · ${STYLE_LABEL[r.style]}</span><em>${overall(r.attrs)}</em>
+            </button>`).join('')}</div>
+        </section>
+        <section class="detail">
+          <div class="who">${avatar(opp, 72)}<div><h3>${esc(opp.name)}</h3><p class="nick">"${esc(opp.nick)}" · ${opp.country} · ${STYLE_LABEL[opp.style]}</p></div></div>
+          <p>${esc(opp.bio)}</p>
+          ${attrBars(opp.attrs)}
+          <h3>Arena</h3>
+          <div class="seg">${ARENAS.map((a) => `<button class="${a.id === q.arena ? 'on' : ''}" data-arena="${a.id}">${esc(a.name)}</button>`).join('')}</div>
+          <h3>Formato</h3>
+          <div class="seg">${[1, 3, 5, 7].map((n) => `<button class="${n === q.bestOf ? 'on' : ''}" data-bo="${n}">${n === 1 ? '1 game' : `Melhor de ${n}`}</button>`).join('')}</div>
+          <h3>Dificuldade</h3>
+          <div class="seg">${DIFFICULTIES.map((d) => `<button class="${d.id === q.diff ? 'on' : ''}" data-diff="${d.id}">${d.name}</button>`).join('')}</div>
+          <button class="primary big" data-start>Começar partida</button>
+        </section>
+      </div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+    this.on('[data-opp]', (el) => { q.opp = el.dataset.opp!; this.quickSetup(); });
+    this.on('[data-arena]', (el) => { q.arena = el.dataset.arena!; this.quickSetup(); });
+    this.on('[data-bo]', (el) => { q.bestOf = Number(el.dataset.bo); this.quickSetup(); });
+    this.on('[data-diff]', (el) => { q.diff = el.dataset.diff!; this.quickSetup(); });
+    this.on('[data-start]', () => {
+      const diff = DIFFICULTIES.find((d) => d.id === q.diff)!;
+      const mine = loadCareer()?.player;
+      const setup: MatchSetup = {
+        mode: 'exibicao', bestOf: q.bestOf, arena: ARENAS.find((a) => a.id === q.arena)!, title: 'Exibição',
+        players: [{ athlete: mine ? { ...mine, attrs: { ...DEFAULT_ME.attrs } } : DEFAULT_ME, human: true, diff }, { athlete: opp, human: false, diff }],
+      };
+      this.play(setup);
+    });
+  }
+
+  // ----------------------------------------------------------------- 2 jogadores
+  private two = { a: 'ana', b: 'kenji', arena: 'neon', bestOf: 3 };
+  twoSetup() {
+    const t = this.two;
+    const list = (key: 'a' | 'b') => RIVALS.map((r) => `<button class="chip ${t[key] === r.id ? 'on' : ''}" data-${key}="${r.id}">${esc(r.name)}</button>`).join('');
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>2 jogadores</h2></header>
+      <div class="two">
+        <section><h3>Jogador 1 <small>W A S D · F topspin · G corte · H smash · T flick</small></h3><div class="chips">${list('a')}</div></section>
+        <section><h3>Jogador 2 <small>setas · M (ou 1) topspin · vírgula (2) corte · ponto (3) smash</small></h3><div class="chips">${list('b')}</div></section>
+        <h3>Arena</h3>
+        <div class="seg">${ARENAS.map((a) => `<button class="${a.id === t.arena ? 'on' : ''}" data-arena="${a.id}">${esc(a.name)}</button>`).join('')}</div>
+        <h3>Formato</h3>
+        <div class="seg">${[1, 3, 5].map((n) => `<button class="${n === t.bestOf ? 'on' : ''}" data-bo="${n}">${n === 1 ? '1 game' : `Melhor de ${n}`}</button>`).join('')}</div>
+        <p class="small">Câmera lateral. Com dois controles conectados, cada um usa o seu.</p>
+        <button class="primary big" data-start>Começar</button>
+      </div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+    this.on('[data-a]', (el) => { t.a = el.dataset.a!; this.twoSetup(); });
+    this.on('[data-b]', (el) => { t.b = el.dataset.b!; this.twoSetup(); });
+    this.on('[data-arena]', (el) => { t.arena = el.dataset.arena!; this.twoSetup(); });
+    this.on('[data-bo]', (el) => { t.bestOf = Number(el.dataset.bo); this.twoSetup(); });
+    this.on('[data-start]', () => {
+      const d = DIFFICULTIES[2];
+      const A = RIVALS.find((r) => r.id === t.a)!, B = RIVALS.find((r) => r.id === t.b)!;
+      const eq = { forca: 75, efeito: 75, controle: 75, velocidade: 75, reflexo: 75 };
+      this.play({
+        mode: 'dois', bestOf: t.bestOf, arena: ARENAS.find((a) => a.id === t.arena)!, title: '1P x 2P',
+        players: [{ athlete: { ...A, attrs: eq }, human: true, diff: d }, { athlete: { ...B, attrs: eq, id: B.id + '_2' }, human: true, diff: d }],
+      });
+    });
+  }
+
+  startTraining() {
+    const mine = loadCareer()?.player ?? DEFAULT_ME;
+    this.play({
+      mode: 'treino', bestOf: 1, arena: ARENAS[0], title: 'Treino',
+      players: [{ athlete: mine, human: true, diff: DIFFICULTIES[2] }, { athlete: RIVALS[0], human: false, diff: DIFFICULTIES[2] }],
+    });
+  }
+
+  private play(setup: MatchSetup) {
+    this.lastSetup = setup;
+    this.hide();
+    this.app.startMatch(setup, (r) => this.result(setup, r));
+  }
+
+  // ----------------------------------------------------------------- resultado
+  result(setup: MatchSetup, r: MatchResult): void {
+    Audio.playMusic('music_menu');
+    if (setup.mode === 'carreira' && !r.quit && this.career) {
+      return this.careerAfterMatch(r);
+    }
+    if (r.quit) { this.reset(() => this.menu()); return; }
+    if (setup.mode === 'treino' && r.training) {
+      const t = r.training;
+      this.render(`
+        <h2>Fim do treino</h2>
+        <div class="big-num">${t.score}<small>pontos</small></div>
+        <p>${t.hits} rebatidas · recorde ${Math.max(t.best, t.score)}</p>
+        <div class="row"><button class="primary" data-again>Treinar de novo</button><button data-menu>Menu</button></div>`, 'center');
+      this.on('[data-again]', () => this.startTraining());
+      this.on('[data-menu]', () => this.reset(() => this.menu()));
+      return;
+    }
+    const [p0, p1] = setup.players;
+    const st = r.stats;
+    const rows: [string, (i: 0 | 1) => string][] = [
+      ['Pontos', (i) => String(st[i].points)], ['Pontos vencedores', (i) => String(st[i].winners)], ['Erros', (i) => String(st[i].errors)],
+      ['Aces', (i) => String(st[i].aces)], ['Golpe mais rápido', (i) => `${Math.round(st[i].topSpeed)} km/h`],
+    ];
+    const winner = setup.players[r.winner].athlete;
+    this.render(`
+      <h2>${esc(winner.name)} vence</h2>
+      <p class="score-line">${r.history.map((h) => `<span>${h[0]}–${h[1]}</span>`).join('')}</p>
+      <table class="stats"><thead><tr><th>${esc(p0.athlete.name)}</th><th></th><th>${esc(p1.athlete.name)}</th></tr></thead>
+      <tbody>${rows.map(([l, f]) => `<tr><td>${f(0)}</td><th>${l}</th><td>${f(1)}</td></tr>`).join('')}
+      <tr><td colspan="3" class="small">Rali mais longo: ${r.longestRally} golpes</td></tr></tbody></table>
+      <div class="row"><button class="primary" data-again>Revanche</button><button data-menu>Menu</button></div>`, 'center');
+    this.on('[data-again]', () => this.play(setup));
+    this.on('[data-menu]', () => this.reset(() => this.menu()));
+  }
+
+  // ----------------------------------------------------------------- pausa
+  pause(onResume: () => void, onQuit: () => void, onRestart: (() => void) | null) {
+    this.render(`
+      <h2>Pausa</h2>
+      <div class="menu narrow">
+        <button class="primary" data-p="resume"><b>Continuar</b></button>
+        ${onRestart ? '<button data-p="restart"><b>Reiniciar partida</b></button>' : ''}
+        <button data-p="help"><b>Controles</b></button>
+        <button data-p="quit"><b>Sair da partida</b></button>
+      </div>`, 'center');
+    this.on('[data-p]', (el) => {
+      const p = el.dataset.p;
+      if (p === 'resume') { this.hide(); onResume(); }
+      if (p === 'restart') { this.hide(); onRestart?.(); }
+      if (p === 'quit') { this.hide(); onQuit(); }
+      if (p === 'help') { this.stack = [() => this.pause(onResume, onQuit, onRestart)]; this.push(() => this.help()); }
+    });
+  }
+
+  // ----------------------------------------------------------------- carreira
+  careerHome(tab: 'torneios' | 'ranking' | 'evolucao' | 'historico' = 'torneios'): void {
+    const c = loadCareer();
+    if (!c) return this.careerCreate();
+    this.career = c;
+    if (c.run) return this.careerBracket();
+    const mine = me(c);
+    const r = rankOf(c);
+    let body = '';
+    if (tab === 'torneios') {
+      body = `<div class="tlist">${TOURNAMENTS.map((t, i) => {
+        const ok = eligible(c, t);
+        const next = i === c.event;
+        return `<div class="tour ${ok ? '' : 'locked'} ${next ? 'next' : ''}">
+          <div><b>${esc(t.name)}</b><span>${esc(ARENAS.find((a) => a.id === t.arena)!.name)} · chave de ${t.size} · melhor de ${t.bestOf}</span>
+          <span>${ok ? `Campeão: ${t.points[4]} pts · ${t.xp[4]} XP · $ ${t.prize[4].toLocaleString('pt-BR')}` : `Exige ranking nº ${t.rankMin} ou melhor`}</span></div>
+          <button class="${ok ? 'primary' : ''}" data-t="${t.id}" ${ok ? '' : 'disabled'}>${ok ? 'Inscrever' : 'Bloqueado'}</button></div>`;
+      }).join('')}</div>`;
+    } else if (tab === 'ranking') {
+      body = `<ol class="rank">${c.ranking.map((e, i) => `<li class="${e.id === PLAYER_ID ? 'me' : ''}"><span class="n">${i + 1}</span><span class="nm">${esc(e.athlete.name)}</span><span class="ct">${e.athlete.country}</span><span class="ov">${overall(e.athlete.attrs)}</span><span class="pt">${e.points}</span></li>`).join('')}</ol>`;
+    } else if (tab === 'evolucao') {
+      const a = mine.athlete.attrs;
+      body = `<p>Você tem <b>${c.xp} XP</b>. Cada torneio rende XP conforme a fase alcançada.</p>
+        <div class="evo">${(Object.keys(ATTR_LABEL) as (keyof Attrs)[]).map((k) => `<div class="bar"><span>${ATTR_LABEL[k]}</span><i><b style="width:${a[k]}%"></b></i><em>${a[k]}</em>
+        <button data-up="${k}" ${c.xp < upgradeCost(a[k]) || a[k] >= 99 ? 'disabled' : ''}>+1 (${upgradeCost(a[k])} XP)</button></div>`).join('')}</div>
+        <p class="small">Força: velocidade da bola · Efeito: spin · Controle: precisão · Velocidade: deslocamento e alcance · Reflexo: janela de timing.</p>`;
+    } else {
+      body = c.log.length ? `<ul class="log">${c.log.map((l) => `<li><b>T${l.season} · ${esc(l.name)}</b><span>${esc(l.result)} · +${l.points} pts</span></li>`).join('')}</ul>` : '<p>Nenhum torneio disputado ainda.</p>';
+    }
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Menu</button><h2>Carreira</h2></header>
+      <div class="career-head">${avatar(mine.athlete, 64)}
+        <div><h3>${esc(mine.athlete.name)}</h3><span>${mine.athlete.country} · ${STYLE_LABEL[mine.athlete.style]} · geral ${overall(mine.athlete.attrs)}</span></div>
+        <div class="kpis"><div><b>nº ${r}</b><span>ranking</span></div><div><b>${mine.points}</b><span>pontos</span></div><div><b>$ ${c.money.toLocaleString('pt-BR')}</b><span>prêmios</span></div><div><b>${c.titles.length}</b><span>títulos</span></div><div><b>${c.wins}-${c.losses}</b><span>vitórias</span></div></div>
+      </div>
+      <nav class="tabs">${(['torneios', 'ranking', 'evolucao', 'historico'] as const).map((k) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${{ torneios: 'Torneios', ranking: 'Ranking', evolucao: `Evolução${c.xp ? ` (${c.xp})` : ''}`, historico: 'Histórico' }[k]}</button>`).join('')}</nav>
+      <div class="tabbody">${body}</div>
+      <p class="small">Temporada ${c.season} · <button class="link" data-del>Apagar carreira</button></p>`, 'wide');
+    this.on('[data-back]', () => this.back());
+    this.on('[data-tab]', (el) => this.careerHome(el.dataset.tab as 'torneios'));
+    this.on('[data-up]', (el) => { upgrade(c, el.dataset.up as keyof Attrs); this.careerHome('evolucao'); });
+    this.on('[data-t]', (el) => {
+      const t = TOURNAMENTS.find((x) => x.id === el.dataset.t)!;
+      import('../game/career').then((m) => { m.startTournament(c, t); this.careerBracket(); });
+    });
+    this.on('[data-del]', () => {
+      this.render(`<h2>Apagar carreira?</h2><p>Seu atleta, ranking e títulos serão perdidos.</p>
+        <div class="row"><button data-no class="primary">Manter</button><button data-yes>Apagar</button></div>`, 'center');
+      this.on('[data-no]', () => this.careerHome());
+      this.on('[data-yes]', () => { deleteCareer(); this.career = null; this.careerCreate(); });
+    });
+  }
+
+  private draft = {
+    name: '', country: 'BRA', style: 'equilibrado' as Style, shirt: SHIRT_COLORS[0], skin: SKIN_COLORS[2], hair: HAIR_COLORS[1],
+    hairStyle: 'curto' as Athlete['look']['hairStyle'], extra: { forca: 0, efeito: 0, controle: 0, velocidade: 0, reflexo: 0 } as Attrs,
+  };
+  careerCreate() {
+    const d = this.draft;
+    const base: Record<Style, Attrs> = {
+      atacante: { forca: 52, efeito: 48, controle: 42, velocidade: 48, reflexo: 46 },
+      equilibrado: { forca: 47, efeito: 47, controle: 47, velocidade: 47, reflexo: 47 },
+      defensor: { forca: 40, efeito: 52, controle: 52, velocidade: 48, reflexo: 44 },
+    };
+    const POINTS = 12;
+    const used = Object.values(d.extra).reduce((a, b) => a + b, 0);
+    const attrs = Object.fromEntries((Object.keys(base[d.style]) as (keyof Attrs)[]).map((k) => [k, base[d.style][k] + d.extra[k]])) as unknown as Attrs;
+    const preview: Athlete = { ...DEFAULT_ME, name: d.name || 'Seu nome', look: { skin: d.skin, hair: d.hair, hairStyle: d.hairStyle, shirt: d.shirt, shorts: 0x111111, trim: 0xffffff } };
+    const sw = (list: number[], key: 'shirt' | 'skin' | 'hair') => list.map((c) => `<button class="sw ${d[key] === c ? 'on' : ''}" style="background:${hex(c)}" data-${key}="${c}" aria-label="cor"></button>`).join('');
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Novo atleta</h2></header>
+      <div class="create">
+        <section>
+          <label>Nome<input id="nm" maxlength="18" value="${esc(d.name)}" placeholder="Seu nome" data-focus></label>
+          <label>País<select id="ct">${COUNTRIES.map((c) => `<option ${c === d.country ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <h3>Estilo</h3>
+          <div class="seg">${(['atacante', 'equilibrado', 'defensor'] as Style[]).map((s) => `<button class="${s === d.style ? 'on' : ''}" data-style="${s}">${STYLE_LABEL[s]}</button>`).join('')}</div>
+          <h3>Visual</h3>
+          <div class="swatches"><span>Camisa</span>${sw(SHIRT_COLORS, 'shirt')}</div>
+          <div class="swatches"><span>Pele</span>${sw(SKIN_COLORS, 'skin')}</div>
+          <div class="swatches"><span>Cabelo</span>${sw(HAIR_COLORS, 'hair')}</div>
+          <div class="seg">${(['curto', 'longo', 'coque', 'raspado'] as const).map((h) => `<button class="${h === d.hairStyle ? 'on' : ''}" data-hs="${h}">${h[0].toUpperCase() + h.slice(1)}</button>`).join('')}</div>
+        </section>
+        <section class="detail">
+          <div class="who">${avatar(preview, 84)}<div><h3>${esc(preview.name)}</h3><p>${d.country} · ${STYLE_LABEL[d.style]}</p></div></div>
+          <h3>Atributos <small>${POINTS - used} pontos para distribuir</small></h3>
+          ${(Object.keys(ATTR_LABEL) as (keyof Attrs)[]).map((k) => `<div class="bar"><span>${ATTR_LABEL[k]}</span><i><b style="width:${attrs[k]}%"></b></i><em>${attrs[k]}</em>
+            <button class="mini" data-minus="${k}" ${d.extra[k] <= 0 ? 'disabled' : ''}>−</button><button class="mini" data-plus="${k}" ${used >= POINTS ? 'disabled' : ''}>+</button></div>`).join('')}
+          <p class="small">Você começa como nº 64 do mundo. Vença torneios para subir e liberar os maiores eventos.</p>
+          <button class="primary big" data-create>Começar carreira</button>
+        </section>
+      </div>`, 'wide');
+    const nm = this.root.querySelector<HTMLInputElement>('#nm')!;
+    nm.addEventListener('input', () => { d.name = nm.value; });
+    this.root.querySelector<HTMLSelectElement>('#ct')!.addEventListener('change', (e) => { d.country = (e.target as HTMLSelectElement).value; });
+    this.on('[data-back]', () => this.back());
+    this.on('[data-style]', (el) => { d.style = el.dataset.style as Style; this.careerCreate(); });
+    this.on('[data-shirt]', (el) => { d.shirt = Number(el.dataset.shirt); this.careerCreate(); });
+    this.on('[data-skin]', (el) => { d.skin = Number(el.dataset.skin); this.careerCreate(); });
+    this.on('[data-hair]', (el) => { d.hair = Number(el.dataset.hair); this.careerCreate(); });
+    this.on('[data-hs]', (el) => { d.hairStyle = el.dataset.hs as Athlete['look']['hairStyle']; this.careerCreate(); });
+    this.on('[data-plus]', (el) => { const k = el.dataset.plus as keyof Attrs; if (used < POINTS) d.extra[k]++; this.careerCreate(); });
+    this.on('[data-minus]', (el) => { const k = el.dataset.minus as keyof Attrs; if (d.extra[k] > 0) d.extra[k]--; this.careerCreate(); });
+    this.on('[data-create]', () => {
+      const name = (d.name || '').trim() || 'Novato';
+      const player: Athlete = { id: PLAYER_ID, name, nick: '', country: d.country, style: d.style, attrs, look: preview.look, bio: '' };
+      this.career = newCareer(player);
+      this.stack = [() => this.menu(), () => this.careerHome()];
+      this.careerHome();
+    });
+  }
+
+  careerBracket(note = ''): void {
+    const c = this.career ?? loadCareer();
+    if (!c || !c.run) return this.careerHome();
+    this.career = c;
+    const run = c.run;
+    const t = TOURNAMENTS.find((x) => x.id === run.id)!;
+    const name = (id: string) => esc(entry(c, id).athlete.name);
+    const rounds = Math.log2(t.size);
+    let cols = '';
+    for (let r = 0; r < rounds; r++) {
+      const ms = run.rounds[r];
+      cols += `<div class="col"><h4>${roundName(t.size, r)}</h4>${ms ? ms.map((m) => `
+        <div class="m ${m.a === PLAYER_ID || m.b === PLAYER_ID ? 'mine' : ''}">
+          <div class="${m.winner === m.a ? 'w' : m.winner ? 'l' : ''}"><span>${name(m.a)}</span><em>${m.score ? m.score.split('-')[0] : ''}</em></div>
+          <div class="${m.winner === m.b ? 'w' : m.winner ? 'l' : ''}"><span>${name(m.b)}</span><em>${m.score ? m.score.split('-')[1] : ''}</em></div>
+        </div>`).join('') : ''}</div>`;
+    }
+    const cur = currentMatch(c);
+    const opp = cur ? entry(c, opponentId(cur)).athlete : null;
+    this.render(`
+      <header class="bar-top"><h2>${esc(t.name)}</h2><span class="small">${esc(ARENAS.find((a) => a.id === t.arena)!.name)} · melhor de ${t.bestOf}</span></header>
+      ${note ? `<p class="note">${esc(note)}</p>` : ''}
+      <div class="bracket">${cols}</div>
+      ${opp ? `<div class="next-opp">${avatar(opp, 56)}<div><b>${roundName(t.size, run.round)}: ${esc(opp.name)}</b><span>${opp.country} · ${STYLE_LABEL[opp.style]} · geral ${overall(opp.attrs)} · nº ${rankOf(c, opponentId(cur!))}</span></div><button class="primary big" data-play>Jogar</button></div>`
+        : `<div class="row"><button class="primary big" data-close>${run.finished || !run.alive ? 'Encerrar torneio' : 'Continuar'}</button></div>`}`, 'wide');
+    this.on('[data-play]', () => {
+      const diff = { ...DIFFICULTIES.find((d) => d.id === this.app.opts.difficulty)!, attrBonus: 0 };
+      const setup: MatchSetup = {
+        mode: 'carreira', bestOf: t.bestOf, arena: ARENAS.find((a) => a.id === t.arena)!, title: `${t.name} · ${roundName(t.size, run.round)}`,
+        players: [{ athlete: me(c).athlete, human: true, diff }, { athlete: opp!, human: false, diff }],
+      };
+      this.lastSetup = setup;
+      this.hide();
+      this.app.startMatch(setup, (r) => this.result(setup, r));
+    });
+    this.on('[data-close]', () => {
+      const pay = closeTournament(c);
+      this.render(`
+        <h2>${pay.champion ? 'Campeão!' : esc(pay.stage)}</h2>
+        <p>${esc(t.name)}</p>
+        <div class="kpis big"><div><b>+${pay.points}</b><span>pontos</span></div><div><b>+${pay.xp}</b><span>XP</span></div><div><b>$ ${pay.prize.toLocaleString('pt-BR')}</b><span>prêmio</span></div><div><b>nº ${rankOf(c)}</b><span>ranking</span></div></div>
+        <div class="row"><button class="primary" data-ok>Continuar</button></div>`, 'center');
+      if (pay.champion) Audio.play('jingle_win', { vol: 0.6 });
+      this.on('[data-ok]', () => { this.stack = [() => this.menu(), () => this.careerHome()]; this.careerHome(); });
+    });
+  }
+
+  private careerAfterMatch(r: MatchResult) {
+    const c = this.career!;
+    import('../game/career').then((m) => {
+      m.reportMatch(c, r.winner === 0, r.games);
+      this.stack = [() => this.menu(), () => this.careerHome()];
+      this.careerBracket(r.winner === 0 ? `Vitória por ${r.games[0]} a ${r.games[1]}!` : `Derrota por ${r.games[0]} a ${r.games[1]}.`);
+    });
+  }
+
+  // ----------------------------------------------------------------- opções, ajuda e créditos
+  options() {
+    const o = this.app.opts;
+    const slider = (k: 'music' | 'sfx' | 'crowd' | 'voice', label: string) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${o[k]}" data-vol="${k}"></label>`;
+    const seg = (key: string, cur: string | number | boolean, items: [string | number | boolean, string][]) => `<div class="seg">${items.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-opt="${key}" data-v="${String(v)}">${l}</button>`).join('')}</div>`;
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Opções</h2></header>
+      <div class="opts">
+        <section><h3>Som</h3>${slider('music', 'Música')}${slider('sfx', 'Efeitos')}${slider('crowd', 'Torcida')}${slider('voice', 'Locução')}</section>
+        <section>
+          <h3>Ritmo do jogo</h3>${seg('speed', o.speed, [[0.55, 'Lento'], [0.72, 'Normal'], [0.86, 'Rápido'], [1, 'Real']])}
+          <h3>Dificuldade padrão</h3>${seg('difficulty', o.difficulty, DIFFICULTIES.map((d) => [d.id, d.name]))}
+          <h3>Câmera</h3>${seg('camera', o.camera, [['atras', 'Atrás'], ['alta', 'Alta'], ['dinamica', 'Dinâmica']])}
+          <h3>Gráficos</h3>${seg('quality', o.quality, [['alta', 'Alta'], ['baixa', 'Leve']])}
+          <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mostrar quique'], [false, 'Sem marcador']])}
+          ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
+          ${seg('shake', o.shake, [[true, 'Tremor no smash'], [false, 'Sem tremor']])}
+        </section>
+      </div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+    this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((inp) => inp.addEventListener('input', () => {
+      const k = inp.dataset.vol as 'music';
+      o[k] = Number(inp.value); saveOptions(o); this.app.applyOptions();
+    }));
+    this.on('[data-opt]', (el) => {
+      const k = el.dataset.opt as keyof Options, raw = el.dataset.v!;
+      const v = raw === 'true' ? true : raw === 'false' ? false : isNaN(Number(raw)) ? raw : Number(raw);
+      (o as unknown as Record<string, unknown>)[k] = v;
+      saveOptions(o); this.app.applyOptions(); this.options();
+    });
+  }
+
+  help() {
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Como jogar</h2></header>
+      <div class="help">
+        <section>
+          <h3>Controles</h3>
+          <table class="keys"><tbody>
+            <tr><th>Mover</th><td>Mouse, W A S D / setas, analógico ou toque</td></tr>
+            <tr><th>Topspin</th><td>Clique esquerdo · J · Espaço · botão A</td></tr>
+            <tr><th>Corte (backspin)</th><td>Clique direito · K · botão B</td></tr>
+            <tr><th>Smash</th><td>Roda do mouse para cima · L · botão X/Y</td></tr>
+            <tr><th>Flick</th><td>I · botão LB/RB</td></tr>
+            <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: o movimento no contato.</td></tr>
+            <tr><th>Saque</th><td>Golpe escolhe o tipo e lança a bola · aperte de novo na faixa amarela</td></tr>
+            <tr><th>Pausa</th><td>Esc · P · botão Start</td></tr>
+          </tbody></table>
+        </section>
+        <section>
+          <h3>Golpes</h3>
+          <ul class="tips">
+            <li><b>Timing:</b> aperte o golpe um pouco antes da bola chegar. "PERFEITO" dá mais velocidade e precisão.</li>
+            <li><b>Topspin</b> é o ataque padrão: rápido e cai com o efeito. Rastro vermelho.</li>
+            <li><b>Corte</b> é seguro contra backspin e saque curto. Rastro azul. Cortar uma bola com muito topspin faz ela subir.</li>
+            <li><b>Smash</b> só funciona com a bola alta. Bola baixa vai para a rede ou para fora.</li>
+            <li><b>Bloqueio</b> automático acontece se você não apertar nada: fraco, mas devolve.</li>
+            <li>Bater no limite do alcance aumenta o erro. Posicione-se antes.</li>
+          </ul>
+          <h3>Regras</h3>
+          <ul class="tips">
+            <li>Game até 11 com 2 de vantagem. Partidas em melhor de 1, 3, 5 ou 7.</li>
+            <li>2 saques para cada; no 10–10, alterna a cada ponto.</li>
+            <li>O saque quica primeiro do seu lado. Se tocar a rede e cair certo, é let.</li>
+            <li>A bola precisa quicar uma vez do seu lado antes da devolução.</li>
+          </ul>
+        </section>
+      </div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+  }
+
+  credits() {
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Créditos</h2></header>
+      <div class="help"><section>
+        <p><b>MESA DE OURO</b> é um jogo original. Atletas, torneios, arenas e patrocinadores são fictícios.</p>
+        <p>Física, regras, IA, atletas 3D e arenas feitos para este projeto com Three.js e TypeScript.</p>
+        <h3>Áudio</h3>
+        <ul class="tips">
+          <li>Ping pong sounds — aj-0 (CC0)</li>
+          <li>Free Crowd Cheering Sounds — Gregor Quendel (CC-BY 4.0)</li>
+          <li>Applause — leezh (CC-BY 3.0)</li>
+          <li>Crowd Shouting/Speaking Ambience — starninjas (CC0)</li>
+          <li>Swishes Sound Pack — artisticdude (CC0)</li>
+          <li>Thwack Sounds — Jordan Irwin (CC0)</li>
+          <li>Interface Sounds, UI SFX Set, Music Jingles, Voiceover Pack — Kenney (CC0)</li>
+          <li>Announcer Voice Pack (Sports, Female) — Aimee Smith (CC-BY 4.0)</li>
+          <li>Camera — themightyglider (CC0)</li>
+          <li>Músicas: Beach Sports Theme — trex0n (CC0); Funky Victory Loop — archonic (CC0); Hella Bumps — cynicmusic (CC0)</li>
+        </ul>
+        <h3>Fontes</h3>
+        <p>Anton e Barlow Condensed — SIL Open Font License 1.1.</p>
+      </section></div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+  }
+
+  /** Sai de qualquer tela de jogo para o menu principal. */
+  toMenu() { this.reset(() => this.menu()); }
+  replay() { if (this.lastSetup) this.play(this.lastSetup); }
+}
