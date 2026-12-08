@@ -1,4 +1,5 @@
 // Salvamento em localStorage (opções e carreira). Funciona mesmo se o armazenamento estiver bloqueado.
+import { isMobile } from './platform';
 
 export interface Options {
   music: number;
@@ -16,7 +17,7 @@ export interface Options {
 
 export const DEFAULT_OPTIONS: Options = {
   music: 0.45, sfx: 0.9, crowd: 0.6, voice: 0.9,
-  quality: 'alta', camera: 'atras', speed: 0.72, assist: true, replays: true, shake: true, difficulty: 'amador',
+  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, replays: true, shake: true, difficulty: 'amador',
 };
 
 const KEY_OPT = 'mesa-de-ouro:opcoes';

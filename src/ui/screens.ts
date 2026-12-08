@@ -1,6 +1,7 @@
 // Telas (DOM): título, menu, configuração das partidas, carreira, opções, pausa, resultado, ajuda e créditos.
 import { Audio } from '../core/audio';
 import { saveOptions, type Options } from '../core/save';
+import { canFullscreen, install, installMode, isFullscreen, isMobile, isTouch, onInstallChange, toggleFullscreen } from '../core/platform';
 import {
   ARENAS, ATTR_LABEL, COUNTRIES, DIFFICULTIES, HAIR_COLORS, overall, RIVALS, SHIRT_COLORS, SKIN_COLORS, STYLE_LABEL, TOURNAMENTS,
   type Athlete, type Attrs, type Style,
@@ -76,7 +77,7 @@ export class Screens {
         <div class="logo"><span class="ball"></span><h1>MESA<br>DE OURO</h1></div>
         <p class="tag">Tênis de mesa competitivo em 3D</p>
         <button class="primary big" data-go>Jogar</button>
-        <p class="small">Clique, toque ou aperte Enter</p>
+        <p class="small">${isTouch ? 'Toque para começar' : 'Clique ou aperte Enter'}</p>
       </div>`, 'center clear');
     const go = () => { Audio.unlock(); Audio.play('ui_start', { vol: 0.6 }); Audio.playMusic('music_menu'); this.reset(() => this.menu()); };
     this.on('[data-go]', go);
@@ -94,6 +95,7 @@ export class Screens {
         <button data-m="ajuda"><b>Como jogar</b><span>Controles, golpes e regras</span></button>
         <button data-m="opcoes"><b>Opções</b><span>Som, gráficos, câmera e ritmo</span></button>
         <button data-m="creditos"><b>Créditos</b><span>Equipe, sons e licenças</span></button>
+        ${this.installButton()}
       </div>`, 'menu-panel');
     this.on('[data-m]', (el) => {
       const m = el.dataset.m!;
@@ -104,7 +106,31 @@ export class Screens {
       if (m === 'ajuda') this.push(() => this.help());
       if (m === 'opcoes') this.push(() => this.options());
       if (m === 'creditos') this.push(() => this.credits());
+      if (m === 'instalar') {
+        if (installMode() === 'ios') this.push(() => this.installIOS());
+        else void install().then(() => this.menu());
+      }
     });
+    if (!this.installWatch) this.installWatch = onInstallChange(() => { if (this.root.querySelector('.menu-panel')) this.menu(); });
+  }
+
+  private installWatch: (() => void) | null = null;
+  private installButton() {
+    const mode = installMode();
+    if (!mode) return '';
+    const where = isMobile ? 'na tela inicial do celular' : 'no computador, com atalho e janela própria';
+    return `<button class="install" data-m="instalar"><b>Instalar o app</b><span>Ícone ${where} · funciona offline</span></button>`;
+  }
+
+  installIOS() {
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Instalar no iPhone</h2></header>
+      <ol class="steps">
+        <li>No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta para cima).</li>
+        <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+        <li>Abra o <b>Mesa de Ouro</b> pelo ícone: o jogo roda em tela cheia e funciona offline.</li>
+      </ol>`);
+    this.on('[data-back]', () => this.back());
   }
 
   // ----------------------------------------------------------------- partida rápida
@@ -243,6 +269,7 @@ export class Screens {
         <button class="primary" data-p="resume"><b>Continuar</b></button>
         ${onRestart ? '<button data-p="restart"><b>Reiniciar partida</b></button>' : ''}
         <button data-p="help"><b>Controles</b></button>
+        ${canFullscreen() ? `<button data-p="fs"><b>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</b></button>` : ''}
         <button data-p="quit"><b>Sair da partida</b></button>
       </div>`, 'center');
     this.on('[data-p]', (el) => {
@@ -250,6 +277,7 @@ export class Screens {
       if (p === 'resume') { this.hide(); onResume(); }
       if (p === 'restart') { this.hide(); onRestart?.(); }
       if (p === 'quit') { this.hide(); onQuit(); }
+      if (p === 'fs') void toggleFullscreen().then(() => setTimeout(() => this.pause(onResume, onQuit, onRestart), 150));
       if (p === 'help') { this.stack = [() => this.pause(onResume, onQuit, onRestart)]; this.push(() => this.help()); }
     });
   }
@@ -439,6 +467,7 @@ export class Screens {
           <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mostrar quique'], [false, 'Sem marcador']])}
           ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
           ${seg('shake', o.shake, [[true, 'Tremor no smash'], [false, 'Sem tremor']])}
+          ${canFullscreen() ? `<h3>Tela</h3><div class="seg"><button data-fs>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</button></div>` : ''}
         </section>
       </div>`, 'wide');
     this.on('[data-back]', () => this.back());
@@ -452,6 +481,7 @@ export class Screens {
       (o as unknown as Record<string, unknown>)[k] = v;
       saveOptions(o); this.app.applyOptions(); this.options();
     });
+    this.on('[data-fs]', () => void toggleFullscreen().then(() => setTimeout(() => this.options(), 150)));
   }
 
   help() {
@@ -469,6 +499,13 @@ export class Screens {
             <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: o movimento no contato.</td></tr>
             <tr><th>Saque</th><td>Golpe escolhe o tipo e lança a bola · aperte de novo na faixa amarela</td></tr>
             <tr><th>Pausa</th><td>Esc · P · botão Start</td></tr>
+          </tbody></table>
+          <h3>No celular</h3>
+          <table class="keys"><tbody>
+            <tr><th>Mover e mirar</th><td>Analógico à esquerda: a direção no contato é a mira</td></tr>
+            <tr><th>Golpes</th><td>Botões à direita: TOP, CORTE, SMASH e FLICK</td></tr>
+            <tr><th>Saque</th><td>TOP = rápido · CORTE = curto · SMASH = com efeito; toque de novo na faixa amarela</td></tr>
+            <tr><th>Tela</th><td>Jogue com o celular na horizontal; o botão II pausa</td></tr>
           </tbody></table>
         </section>
         <section>

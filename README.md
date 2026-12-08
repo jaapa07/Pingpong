@@ -4,6 +4,18 @@ Jogo de tênis de mesa (ping pong) em 3D, feito com **Three.js + TypeScript + Vi
 
 **Jogar online:** https://jaapa07.github.io/pingpong/ (o GitHub Pages publica a cada push no `main`).
 
+## PC e celular
+
+O mesmo jogo roda no navegador do **computador** (teclado, mouse ou controle) e do **celular ou tablet** (controles de toque). Também pode ser **instalado como app**, com ícone próprio, tela cheia e funcionamento **offline** depois da primeira abertura:
+
+| Aparelho | Como instalar |
+|---|---|
+| **Android** (Chrome) | No menu do jogo, toque em **Instalar o app**, ou use o menu do Chrome → *Instalar app* / *Adicionar à tela inicial*. |
+| **iPhone / iPad** (Safari) | Toque em **Compartilhar** → **Adicionar à Tela de Início**. O menu do jogo mostra esse passo a passo. |
+| **PC** (Chrome ou Edge) | Clique em **Instalar o app** no menu, ou no ícone de instalar na barra de endereço. O jogo abre na própria janela, com atalho na área de trabalho e no menu Iniciar. |
+
+No celular, ao começar uma partida o jogo entra em tela cheia e trava na horizontal (onde o navegador permite). Se o aparelho estiver em pé, ele pausa e pede para girar, com a opção **Jogar assim mesmo**. Os gráficos já começam no modo **Leve**, e a raquete vibra a cada golpe. Num PC com tela de toque, os controles de toque aparecem no primeiro toque. A tela cheia também fica em **Opções** e na **Pausa**.
+
 ## Rodar
 
 ```bash
@@ -30,7 +42,7 @@ Outros comandos: `npm test` (regras e física), `npm run typecheck`, `npm run bu
 | Topspin | J ou Espaço | clique esquerdo | A | TOP |
 | Corte (backspin) | K | clique direito | B | CORTE |
 | Smash | L | roda para cima | X / Y | SMASH |
-| Flick | I | — | LB / RB | — |
+| Flick | I | — | LB / RB | FLICK |
 | Mirar | direção segurada no contato (↑ fundo, ↓ curta) | movimento do mouse no contato | analógico | analógico |
 | Saque | golpe escolhe o tipo e lança a bola, aperte de novo na faixa amarela | igual | igual | igual |
 | Pausa | Esc ou P | botão II | Start | botão II |
@@ -52,13 +64,13 @@ No modo 2 jogadores: **J1** usa W A S D com F (topspin), G (corte), H (smash) e 
 - **HUD:** placar com games e indicador de saque, chamadas (GAME POINT, MATCH POINT, IGUAL, LET, FITA, TROCA DE LADO), velocidade em km/h, spin em rpm, medidor de saque e contador de rali.
 - **Áudio:** batida na raquete pela intensidade, "toc" da mesa sintetizado, rede, torcida que reage ao tamanho do rali, aplausos, locução, música e jingles.
 - **Opções:** volumes, ritmo do jogo (Lento, Normal, Rápido, Real), dificuldade padrão, câmera (Atrás, Alta, Dinâmica), gráficos, assistência, replays e tremor de tela. Fica tudo salvo.
-- **Celular:** controles de toque automáticos e layout adaptado. A resolução cai sozinha se o FPS ficar baixo.
+- **Celular e app:** controles de toque automáticos (analógico e 4 botões, com vibração), layout para tela deitada e em pé, tela cheia, trava na horizontal, gráficos leves por padrão e resolução que cai sozinha se o FPS ficar baixo. É um PWA instalável no Android, iPhone e PC, com service worker para jogar offline.
 
 ## Estrutura
 
 ```
 src/
-  core/    áudio (Web Audio), entrada (teclado, mouse, toque, gamepad), salvamento
+  core/    áudio (Web Audio), entrada (teclado, mouse, toque, gamepad), salvamento, plataforma (celular, tela cheia, instalação)
   data/    rivais, arenas, torneios, dificuldades
   game/    physics, rules (placar + árbitro), shots, ai, match, career
   render/  atleta 3D procedural, câmera, efeitos, texturas em canvas

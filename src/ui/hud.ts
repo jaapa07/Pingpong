@@ -1,5 +1,6 @@
 // HUD da partida (DOM): placar, chamadas, info do golpe, medidor de saque, dicas e controles de toque.
 import { Input } from '../core/input';
+import { vibrate } from '../core/platform';
 import type { ShotType } from '../game/shots';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') => {
@@ -37,6 +38,7 @@ export class Hud {
     this.root.append(this.board, this.call, this.sub, this.shot, this.meter, this.hint, this.stats, this.touch, this.pauseBtn);
     parent.append(this.root);
     this.buildTouch();
+    addEventListener('pointerdown', this.onAnyPointer);
   }
 
   private buildTouch() {
@@ -60,16 +62,22 @@ export class Hud {
     const btns = el('div', 'tbtns');
     const mk = (label: string, shot: ShotType, cls: string) => {
       const b = el('button', 'tbtn ' + cls, label);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Input.touch.btn = shot; Input.touch.active = true; });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Input.touch.btn = shot; Input.touch.active = true; vibrate(8); });
       btns.append(b);
     };
-    mk('SMASH', 'smash', 'b-smash'); mk('CORTE', 'corte', 'b-corte'); mk('TOP', 'topspin', 'b-top');
+    mk('SMASH', 'smash', 'b-smash'); mk('FLICK', 'flick', 'b-flick'); mk('TOP', 'topspin', 'b-top'); mk('CORTE', 'corte', 'b-corte');
     this.touch.append(stick, btns);
   }
+
+  dispose() { removeEventListener('pointerdown', this.onAnyPointer); this.root.remove(); }
 
   showBoard(on: boolean) { this.board.classList.toggle('hidden', !on); }
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
   showTouch(on: boolean) { this.touch.classList.toggle('hidden', !on); }
+  get touchOn() { return !this.touch.classList.contains('hidden'); }
+  /** PC com tela de toque: mostra os controles na primeira vez que o jogador toca na tela. */
+  autoTouch = false;
+  private onAnyPointer = (e: PointerEvent) => { if (this.autoTouch && e.pointerType === 'touch' && !this.touchOn) this.showTouch(true); };
 
   setPlayers(names: [string, string], flags: [string, string], colors: [number, number]) {
     this.rows.forEach((r, i) => {

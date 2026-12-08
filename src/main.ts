@@ -4,6 +4,7 @@ import './ui/style.css';
 import { Audio } from './core/audio';
 import { Input } from './core/input';
 import { loadOptions } from './core/save';
+import { enterGameMode, hardenTouch, isMobile, isPortrait, isTouch, registerServiceWorker } from './core/platform';
 import { ARENAS, type Arena } from './data/content';
 import { Match, type MatchResult, type MatchSetup } from './game/match';
 import { CameraRig } from './render/camera';
@@ -12,6 +13,8 @@ import { Screens } from './ui/screens';
 import { buildVenue, type Venue } from './world/venue';
 
 const app = document.getElementById('app')!;
+hardenTouch();
+registerServiceWorker();
 const opts = loadOptions();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -31,8 +34,10 @@ hudRoot.className = 'hud-root';
 app.append(hudRoot);
 
 let pixelRatio = 1;
+// no celular a tela já é densa: limita a resolução para manter 60 quadros
+const maxRatio = () => Math.min(devicePixelRatio, opts.quality === 'alta' ? (isMobile ? 1.6 : 2) : (isMobile ? 1 : 1.25));
 function applyQuality() {
-  pixelRatio = Math.min(devicePixelRatio, opts.quality === 'alta' ? 2 : 1.25);
+  pixelRatio = maxRatio();
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
   resize();
@@ -41,8 +46,27 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight);
   rig.cam.aspect = innerWidth / innerHeight;
   rig.cam.updateProjectionMatrix();
+  checkOrientation();
 }
 addEventListener('resize', resize);
+screen.orientation?.addEventListener?.('change', () => setTimeout(resize, 120));
+
+// celular em pé durante a partida: pausa e pede para girar (ou jogar assim mesmo)
+const rotate = document.createElement('div');
+rotate.className = 'rotate hidden';
+rotate.innerHTML = '<div class="rotate-ico"></div><b>Gire o celular</b><p>O jogo fica melhor na horizontal.</p><button class="ghost" data-portrait>Jogar assim mesmo</button>';
+app.append(rotate);
+let portraitOk = false;
+let pausedByRotate = false;
+rotate.querySelector('[data-portrait]')!.addEventListener('click', () => { portraitOk = true; checkOrientation(); });
+function checkOrientation() {
+  const m = match;
+  const show = !!m && isTouch && isPortrait() && !portraitOk;
+  rotate.classList.toggle('hidden', !show);
+  if (!m) { pausedByRotate = false; return; }
+  if (show && !m.paused) { m.paused = true; pausedByRotate = true; }
+  else if (!show && pausedByRotate) { pausedByRotate = false; m.paused = false; Input.clearAll(); }
+}
 
 function setAtmosphere(a: Arena) {
   scene.background = new THREE.Color(a.fog);
@@ -77,22 +101,26 @@ function applyOptions() {
   Audio.setVolume('voice', opts.voice);
   rig.shakeOn = opts.shake;
   if (match && match.state !== 'intro' && match.setup.mode !== 'dois') rig.mode = opts.camera;
-  const want = Math.min(devicePixelRatio, opts.quality === 'alta' ? 2 : 1.25);
-  if (want !== pixelRatio) applyQuality();
+  if (maxRatio() !== pixelRatio) applyQuality();
 }
 
 function startMatch(setup: MatchSetup, after: (r: MatchResult) => void) {
   Audio.unlock();
+  void enterGameMode();
+  document.body.classList.add('in-match');
   hideMenuVenue();
   setAtmosphere(setup.arena);
   const m = new Match({ scene, rig, fx, opts, hudRoot }, setup);
   match = m;
   Input.enabled = true;
   m.onPause = () => openPause();
+  checkOrientation();
   m.onEnd = (r) => {
     m.dispose();
     match = null;
     Input.enabled = false;
+    document.body.classList.remove('in-match');
+    checkOrientation();
     showMenuVenue();
     after(r);
   };
@@ -102,6 +130,7 @@ function openPause() {
   const m = match;
   if (!m) return;
   m.paused = true;
+  pausedByRotate = false;
   Audio.setRate(1);
   screens.pause(
     () => { m.paused = false; Input.clearAll(); },

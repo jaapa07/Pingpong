@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Audio } from '../core/audio';
 import { Input, type PadSample } from '../core/input';
+import { isTouch, vibrate } from '../core/platform';
 import type { Options } from '../core/save';
 import { clampAttr, type Arena, type Athlete, type Attrs, type Difficulty } from '../data/content';
 import { AthleteView } from '../render/athlete';
@@ -102,7 +103,8 @@ export class Match {
     const a0 = setup.players[0].athlete, a1 = setup.players[1].athlete;
     this.hud.setPlayers([a0.name, a1.name], [a0.country, a1.country], [a0.look.shirt, a1.look.shirt]);
     this.hud.show(true);
-    this.hud.showTouch(matchMedia('(pointer: coarse)').matches);
+    this.hud.showTouch(isTouch && !this.twoPlayers);
+    this.hud.autoTouch = !this.twoPlayers;
     this.resetPositions();
     if (setup.mode === 'treino') { this.setupTraining(); this.hud.showBoard(false); }
     this.updateHudScore();
@@ -128,7 +130,7 @@ export class Match {
     if (this.machine) this.world.scene.remove(this.machine);
     if (this.training.marker) this.world.scene.remove(this.training.marker);
     this.venue.dispose();
-    this.hud.root.remove();
+    this.hud.dispose();
     this.world.fx.stopConfetti();
     this.world.fx.marker.visible = false;
     this.world.fx.contact.visible = false;
@@ -281,7 +283,7 @@ export class Match {
     if (mp !== -1) { this.hud.callout('MATCH POINT', 'big', 1.6, this.comps[mp].name); Audio.play('ump_match_point'); this.venue.crowd?.cheer(0.4); }
     else if (gp !== -1) { this.hud.callout('GAME POINT', 'big', 1.4, this.comps[gp].name); Audio.play('ump_game_point'); }
     else if (this.score.isDeuce()) this.hud.callout('IGUAL', 'info', 1.2, 'Saque alternado a cada ponto');
-    if (srv.setup.human) this.hud.setHint(this.twoPlayers ? `${srv.name}: escolha o saque (topspin = rápido, corte = curto, smash = com efeito)` : 'Saque: J/clique = rápido · K/botão direito = curto · L = com efeito');
+    if (srv.setup.human) this.hud.setHint(this.twoPlayers ? `${srv.name}: escolha o saque (topspin = rápido, corte = curto, smash = com efeito)` : (this.hud.touchOn ? 'Saque: TOP = rápido · CORTE = curto · SMASH = com efeito' : 'Saque: J/clique = rápido · K/botão direito = curto · L = com efeito'));
     else this.hud.setHint('');
   }
 
@@ -297,7 +299,7 @@ export class Match {
     this.holdBall(c);
     this.ball.v.y = 2.35;
     this.setState('toss');
-    if (c.setup.human) this.hud.setHint('Aperte de novo quando a bola cair na faixa amarela');
+    if (c.setup.human) this.hud.setHint(this.hud.touchOn ? 'Toque de novo quando a bola cair na faixa amarela' : 'Aperte de novo quando a bola cair na faixa amarela');
   }
 
   private strikeServe(c: Comp, timing: number) {
@@ -511,6 +513,7 @@ export class Match {
     const pan = this.ball.p.x / 2;
     if (type === 'smash') { Audio.play(`hit_power${(Math.random() * 2) | 0}`, { vol: 0.9, rate: 1.5, pan }); this.world.rig.shake(0.05); }
     else Audio.play('hit_pop', { vol: 0.55 + Math.min(0.4, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.15 + (type === 'corte' ? -0.08 : 0), pan });
+    if (c.setup.human) vibrate(type === 'smash' ? 28 : 14);
     if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type], timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
     if (this.setup.mode === 'treino') { this.training.hits++; }
     this.hud.setRally(this.ref.shots >= 4 ? `Rali ${this.ref.shots}` : '');

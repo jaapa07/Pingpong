@@ -171,6 +171,9 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
 - **Torcida:** instanciada. Balança, comemora conforme o tamanho do rali e faz a ola na vitória.
 - **Telão:** textura em canvas com nomes, games, pontos e indicador de saque.
 
+- **Plataformas (`src/core/platform.ts`):** detecta toque e celular. Gráficos *Leve* por padrão no celular e resolução limitada (1× no Leve, 1,6× no Alta). Na partida, pede tela cheia e trava a orientação na horizontal. Em retrato, pausa com o aviso "Gire o celular" (ou o jogador escolhe jogar assim mesmo). Vibração nos golpes. Bloqueia zoom por gesto e menu de contexto.
+- **App instalável (PWA):** `public/manifest.webmanifest` (tela cheia, horizontal, ícones normal e *maskable*) e `public/sw.js`. O service worker busca a página na rede primeiro e serve os arquivos com hash, sons e fontes do cache, então o jogo funciona offline depois da primeira visita. O botão **Instalar o app** usa o `beforeinstallprompt` (Chrome e Edge, no PC e no Android). No iPhone, mostra o passo a passo do Safari.
+
 ## 10. Testes
 
 `npm test` cobre:
