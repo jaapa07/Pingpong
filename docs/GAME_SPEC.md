@@ -185,7 +185,11 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
     - O tronco e o quadril giram com o golpe.
   - **Cabeça:** acompanha a bola.
   - **Saque:** a bola fica na palma da mão livre, que sobe no lançamento. O golpe começa no topo do lançamento.
-  - **Comemoração e derrota:** soco no ar com pulos na comemoração; ombros caídos e cabeça baixa na derrota.
+  - **Saque:** antes do lançamento a bola quica na palma (≈7 cm, diminuindo em 2,5 s).
+  - **Split-step:** quando o adversário bate, o atleta dá um saltinho de prontidão de 4,5 cm em 0,3 s.
+  - **Rastro da raquete:** uma fita aditiva com 14 pontos acompanha a lâmina de 34% a 78% do golpe. A cor muda com o golpe e não aparece no bloqueio. É calculada depois do IK, então segue o punho de verdade.
+  - **Reação a cada ponto:** quem ganhou faz `pump` (punho fechado puxado para baixo) e quem perdeu faz `miss` (mão na cintura, raquete baixa, cabeça balançando).
+  - **Fim da partida:** soco no ar com pulos na comemoração; ombros caídos e cabeça baixa na derrota.
   - **Visual:** rosto, cabelo, camisa com gola, faixas laterais e número nas costas, short, meião, tênis e munhequeira.
 
 - **Câmeras:**
@@ -203,6 +207,10 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
 - **Replay:** automático em pontos com rali de 7 golpes ou mais, ou smash vencedor. Roda a 0,38× com câmera de TV e pode ser pulado.
 - **Torcida:** instanciada. Balança, comemora conforme o tamanho do rali e faz a ola na vitória.
 - **Telão:** textura em canvas com nomes, games, pontos e indicador de saque.
+- **Bola:** textura com faixa e duas marcas. Gira em torno do eixo do spin real, mas devagar (6% da rotação real), para o efeito ficar visível.
+- **Rede:** balança quando a bola bate nela, menos quando é só na fita.
+- **HUD:** o ponto novo pula no placar (desligado com `prefers-reduced-motion`).
+- **Recursos:** `src/render/dispose.ts` libera geometrias, materiais, todas as texturas e o shadow map das luzes quando uma partida ou a arena do menu sai de cena. Isso foi verificado: a memória fica estável depois de várias partidas.
 
 - **Plataformas (`src/core/platform.ts`):** detecta toque e celular. Gráficos *Leve* por padrão no celular e resolução limitada (1× no Leve, 1,6× no Alta). Na partida, pede tela cheia e trava a orientação na horizontal. Em retrato, pausa com o aviso "Gire o celular" (ou o jogador escolhe jogar assim mesmo). Vibração nos golpes. Bloqueia zoom por gesto e menu de contexto.
 - **App instalável (PWA):** `public/manifest.webmanifest` (tela cheia, horizontal, ícones normal e *maskable*) e `public/sw.js`. O service worker busca a página na rede primeiro e serve os arquivos com hash, sons e fontes do cache, então o jogo funciona offline depois da primeira visita. O botão **Instalar o app** usa o `beforeinstallprompt` (Chrome e Edge, no PC e no Android). No iPhone, mostra o passo a passo do Safari.

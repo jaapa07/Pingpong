@@ -2,7 +2,24 @@
 import * as THREE from 'three';
 import { R, TABLE } from '../game/physics';
 
+/** Textura da bola: faixa e marca que deixam o giro (spin) visível. */
+function ballTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#f08a24'; g.fillRect(0, 29, 128, 6);       // faixa no equador
+  g.fillStyle = '#d0302a';
+  for (const x of [32, 96]) { g.beginPath(); g.arc(x, 16, 7, 0, Math.PI * 2); g.fill(); } // marcas
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class Fx {
+  /** Spin da bola (rad/s); a bola gira em câmera lenta proporcional, para o efeito ficar visível. */
+  spin = new THREE.Vector3();
+  private spinAxis = new THREE.Vector3();
   group = new THREE.Group();
   ball: THREE.Mesh;
   private shadow: THREE.Mesh;
@@ -25,7 +42,7 @@ export class Fx {
   private confettiState: { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3 }[] = [];
 
   constructor() {
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(R * 1.15, 20, 14), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, emissive: 0x332a1a, emissiveIntensity: 0.4 }));
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(R * 1.15, 24, 16), new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.35, emissive: 0x332a1a, emissiveIntensity: 0.4 }));
     this.ball.castShadow = true;
     this.group.add(this.ball);
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(R * 1.3, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -171,6 +188,11 @@ export class Fx {
   }
 
   update(dt: number, trailOn: boolean) {
+    const w = this.spin.length();
+    if (w > 1 && this.ball.visible) {
+      this.spinAxis.copy(this.spin).divideScalar(w);
+      this.ball.rotateOnWorldAxis(this.spinAxis, Math.min(w, 400) * 0.06 * dt);
+    }
     // rastro
     if (trailOn && this.ball.visible) {
       this.trailPos.unshift(this.ball.position.clone());

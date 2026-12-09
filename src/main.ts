@@ -110,6 +110,7 @@ function startMatch(setup: MatchSetup, after: (r: MatchResult) => void) {
   document.body.classList.add('in-match');
   hideMenuVenue();
   setAtmosphere(setup.arena);
+  screens.clearStack();
   const m = new Match({ scene, rig, fx, opts, hudRoot }, setup);
   match = m;
   Input.enabled = true;
@@ -126,30 +127,62 @@ function startMatch(setup: MatchSetup, after: (r: MatchResult) => void) {
   };
 }
 
+// pausa: um único dono (main). Esc/P/Start abre e fecha; na tela de ajuda da pausa, Esc volta para a pausa.
+let pauseResume: (() => void) | null = null;
 function openPause() {
   const m = match;
-  if (!m) return;
+  if (!m || pauseResume) return;
   m.paused = true;
   pausedByRotate = false;
   Audio.setRate(1);
+  const resume = () => {
+    pauseResume = null;
+    screens.hide();
+    m.paused = false;
+    Input.clearAll();
+    if (m.state === 'replay') Audio.setRate(0.6);
+  };
+  pauseResume = resume;
   screens.pause(
-    () => { m.paused = false; Input.clearAll(); },
-    () => { m.paused = false; m.quit(); },
-    m.setup.mode === 'carreira' ? null : () => { const s = m.setup; m.onEnd = null; m.dispose(); match = null; startMatch(s, (r) => screens.result(s, r)); },
+    resume,
+    () => { pauseResume = null; m.paused = false; m.quit(); },
+    m.setup.mode === 'carreira' ? null : () => { pauseResume = null; const s = m.setup; m.onEnd = null; m.dispose(); match = null; startMatch(s, (r) => screens.result(s, r)); },
+    m.setup.mode === 'carreira' ? 'Abandonar (derrota por W.O.)' : 'Sair da partida',
   );
 }
 
 addEventListener('keydown', (e) => {
-  if (!match) return;
-  if ((e.code === 'Escape' || e.code === 'KeyP') && !match.paused && match.state !== 'replay') openPause();
+  if (!match || (e.code !== 'Escape' && e.code !== 'KeyP')) return;
+  if (!match.paused) {
+    // Esc no replay pula o replay (tratado na partida); P pausa sempre
+    if (match.state === 'replay' && e.code === 'Escape') return;
+    openPause();
+    e.stopImmediatePropagation();
+  } else if (pauseResume && screens.depth <= 1) {
+    pauseResume();
+    e.stopImmediatePropagation();
+  }
 });
-// botão Start do controle
-let startPrev = false;
-function pollStart() {
+
+// controle: Start abre/fecha a pausa; nos menus, direcional/analógico move o foco, A confirma e B volta
+const padPrev: boolean[] = [];
+let padAxisHeld = 0;
+function pollPad(dt: number) {
   const gp = navigator.getGamepads?.()[0];
-  const now = !!gp?.buttons[9]?.pressed;
-  if (now && !startPrev && match && !match.paused) openPause();
-  startPrev = now;
+  if (!gp) return;
+  const pressed = (n: number) => { const now = !!gp.buttons[n]?.pressed; const edge = now && !padPrev[n]; padPrev[n] = now; return edge; };
+  const start = pressed(9), a = pressed(0), bBtn = pressed(1), up = pressed(12), down = pressed(13), left = pressed(14), right = pressed(15);
+  if (start && match) { if (!match.paused) openPause(); else if (pauseResume) pauseResume(); return; }
+  if (!screens.visible) return;
+  const ay = gp.axes[1] ?? 0, ax = gp.axes[0] ?? 0;
+  let step = up || left ? -1 : down || right ? 1 : 0;
+  if (!step && Math.abs(ay) + Math.abs(ax) > 0.6) {
+    padAxisHeld -= dt;
+    if (padAxisHeld <= 0) { step = ay > 0.6 || ax > 0.6 ? 1 : -1; padAxisHeld = 0.22; }
+  } else if (Math.abs(ay) + Math.abs(ax) <= 0.6) padAxisHeld = 0;
+  if (step) screens.moveFocus(step);
+  if (a) (document.activeElement as HTMLElement | null)?.closest('.screens') ? (document.activeElement as HTMLElement).click() : screens.clickPrimary();
+  if (bBtn) { if (screens.depth > 1) screens.goBack(); else if (pauseResume) pauseResume(); }
 }
 
 const screens = new Screens(app, { opts, startMatch, applyOptions });
@@ -163,7 +196,7 @@ addEventListener('keydown', (e) => {
     btn?.click();
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && match && !match.paused && match.state !== 'replay') openPause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && match && !match.paused) openPause(); });
 
 applyQuality();
 applyOptions();
@@ -179,7 +212,7 @@ function frame(now: number) {
   last = now;
   if (dt > 0.034) slow += dt; else slow = Math.max(0, slow - dt * 0.5);
   if (slow > 3 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); slow = 0; }
-  pollStart();
+  pollPad(dt);
   if (match) {
     for (let i = 1; i < TURBO; i++) match?.update(dt);
     match?.update(dt);
@@ -195,4 +228,4 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 // para testes automatizados
-(window as unknown as { __game: unknown }).__game = { get match() { return match; }, screens, opts, startMatch };
+(window as unknown as { __game: unknown }).__game = { get match() { return match; }, screens, opts, startMatch, renderer, scene };

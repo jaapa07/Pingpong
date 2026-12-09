@@ -49,11 +49,27 @@ export class Screens {
     parent.append(this.root);
     addEventListener('keydown', (e) => {
       if (this.root.classList.contains('hidden')) return;
-      if (e.code === 'Escape' && this.stack.length > 1) { e.preventDefault(); this.back(); }
+      if (e.code === 'Escape' && this.stack.length > 1) { e.preventDefault(); this.back(); e.stopImmediatePropagation(); }
     });
   }
 
   hide() { this.root.classList.add('hidden'); this.root.innerHTML = ''; }
+  get visible() { return !this.root.classList.contains('hidden'); }
+  /** Profundidade da pilha de telas (para Esc/B saberem se há para onde voltar). */
+  get depth() { return this.stack.length; }
+  clearStack() { this.stack = []; }
+  goBack() { if (this.stack.length > 1) this.back(); }
+  /** Navegação por controle: move o foco entre os botões visíveis. */
+  moveFocus(step: number) {
+    const list = [...this.root.querySelectorAll<HTMLElement>('button:not([disabled]), input, select')].filter((e) => e.offsetParent !== null);
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    const next = list[(i + step + list.length) % list.length];
+    next.focus();
+    next.scrollIntoView({ block: 'nearest' });
+    Audio.play('ui_move', { vol: 0.25 });
+  }
+  clickPrimary() { this.root.querySelector<HTMLElement>('button.primary:not([disabled]), button:not([disabled])')?.click(); }
 
   private render(html: string, cls = '') {
     this.root.classList.remove('hidden');
@@ -85,12 +101,15 @@ export class Screens {
 
   menu() {
     const c = loadCareer();
+    // no celular sem teclado/controle, não há como dois jogadores controlarem a partida
+    const pads = [...(navigator.getGamepads?.() ?? [])].filter(Boolean).length;
+    const twoOk = !isMobile || pads >= 1;
     this.render(`
       <h2 class="logo-small">MESA DE OURO</h2>
       <div class="menu">
         <button class="primary" data-m="carreira"><b>Carreira</b><span>${c ? `Temporada ${c.season} · nº ${rankOf(c)} do mundo` : 'Do nº 64 ao topo do ranking mundial'}</span></button>
         <button data-m="rapida"><b>Partida rápida</b><span>Escolha adversário, arena e formato</span></button>
-        <button data-m="dois"><b>2 jogadores</b><span>Mesmo teclado ou dois controles</span></button>
+        <button data-m="dois" ${twoOk ? '' : 'disabled'}><b>2 jogadores</b><span>${twoOk ? 'Mesmo teclado ou dois controles' : 'Conecte um teclado ou dois controles'}</span></button>
         <button data-m="treino"><b>Treino</b><span>Máquina de bolas e alvos: 60 segundos</span></button>
         <button data-m="ajuda"><b>Como jogar</b><span>Controles, golpes e regras</span></button>
         <button data-m="opcoes"><b>Opções</b><span>Som, gráficos, câmera e ritmo</span></button>
@@ -228,8 +247,9 @@ export class Screens {
   // ----------------------------------------------------------------- resultado
   result(setup: MatchSetup, r: MatchResult): void {
     Audio.playMusic('music_menu');
-    if (setup.mode === 'carreira' && !r.quit && this.career) {
-      return this.careerAfterMatch(r);
+    if (setup.mode === 'carreira' && this.career) {
+      // abandonar conta como derrota (W.O.): não dá para repetir uma partida perdida
+      return this.careerAfterMatch(r.quit ? { ...r, winner: 1 } : r, !!r.quit);
     }
     if (r.quit) { this.reset(() => this.menu()); return; }
     if (setup.mode === 'treino' && r.training) {
@@ -262,7 +282,7 @@ export class Screens {
   }
 
   // ----------------------------------------------------------------- pausa
-  pause(onResume: () => void, onQuit: () => void, onRestart: (() => void) | null) {
+  pause(onResume: () => void, onQuit: () => void, onRestart: (() => void) | null, quitLabel = 'Sair da partida') {
     this.render(`
       <h2>Pausa</h2>
       <div class="menu narrow">
@@ -270,15 +290,25 @@ export class Screens {
         ${onRestart ? '<button data-p="restart"><b>Reiniciar partida</b></button>' : ''}
         <button data-p="help"><b>Controles</b></button>
         ${canFullscreen() ? `<button data-p="fs"><b>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</b></button>` : ''}
-        <button data-p="quit"><b>Sair da partida</b></button>
+        <button data-p="quit"><b>${esc(quitLabel)}</b></button>
       </div>`, 'center');
     this.on('[data-p]', (el) => {
       const p = el.dataset.p;
       if (p === 'resume') { this.hide(); onResume(); }
       if (p === 'restart') { this.hide(); onRestart?.(); }
-      if (p === 'quit') { this.hide(); onQuit(); }
-      if (p === 'fs') void toggleFullscreen().then(() => setTimeout(() => this.pause(onResume, onQuit, onRestart), 150));
-      if (p === 'help') { this.stack = [() => this.pause(onResume, onQuit, onRestart)]; this.push(() => this.help()); }
+      if (p === 'quit') {
+        if (quitLabel !== 'Sair da partida') {
+          // carreira: confirma antes de entregar a partida
+          this.render(`<h2>Abandonar?</h2><p>Na carreira, sair conta como derrota por W.O. e você sai do torneio.</p>
+            <div class="row"><button class="primary" data-k>Voltar ao jogo</button><button data-q>Abandonar</button></div>`, 'center');
+          this.on('[data-k]', () => this.pause(onResume, onQuit, onRestart, quitLabel));
+          this.on('[data-q]', () => { this.hide(); onQuit(); });
+          return;
+        }
+        this.hide(); onQuit();
+      }
+      if (p === 'fs') void toggleFullscreen().then(() => setTimeout(() => this.pause(onResume, onQuit, onRestart, quitLabel), 150));
+      if (p === 'help') { this.stack = [() => this.pause(onResume, onQuit, onRestart, quitLabel)]; this.push(() => this.help()); }
     });
   }
 
@@ -414,11 +444,12 @@ export class Screens {
     const cur = currentMatch(c);
     const opp = cur ? entry(c, opponentId(cur)).athlete : null;
     this.render(`
-      <header class="bar-top"><h2>${esc(t.name)}</h2><span class="small">${esc(ARENAS.find((a) => a.id === t.arena)!.name)} · melhor de ${t.bestOf}</span></header>
+      <header class="bar-top"><button class="ghost" data-back>← Menu</button><h2>${esc(t.name)}</h2><span class="small">${esc(ARENAS.find((a) => a.id === t.arena)!.name)} · melhor de ${t.bestOf}</span></header>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       <div class="bracket">${cols}</div>
       ${opp ? `<div class="next-opp">${avatar(opp, 56)}<div><b>${roundName(t.size, run.round)}: ${esc(opp.name)}</b><span>${opp.country} · ${STYLE_LABEL[opp.style]} · geral ${overall(opp.attrs)} · nº ${rankOf(c, opponentId(cur!))}</span></div><button class="primary big" data-play>Jogar</button></div>`
         : `<div class="row"><button class="primary big" data-close>${run.finished || !run.alive ? 'Encerrar torneio' : 'Continuar'}</button></div>`}`, 'wide');
+    this.on('[data-back]', () => this.reset(() => this.menu()));
     this.on('[data-play]', () => {
       const diff = { ...DIFFICULTIES.find((d) => d.id === this.app.opts.difficulty)!, attrBonus: 0 };
       const setup: MatchSetup = {
@@ -441,12 +472,12 @@ export class Screens {
     });
   }
 
-  private careerAfterMatch(r: MatchResult) {
+  private careerAfterMatch(r: MatchResult, walkover = false) {
     const c = this.career!;
     import('../game/career').then((m) => {
       m.reportMatch(c, r.winner === 0, r.games);
       this.stack = [() => this.menu(), () => this.careerHome()];
-      this.careerBracket(r.winner === 0 ? `Vitória por ${r.games[0]} a ${r.games[1]}!` : `Derrota por ${r.games[0]} a ${r.games[1]}.`);
+      this.careerBracket(walkover ? 'Você abandonou a partida: derrota por W.O.' : r.winner === 0 ? `Vitória por ${r.games[0]} a ${r.games[1]}!` : `Derrota por ${r.games[0]} a ${r.games[1]}.`);
     });
   }
 

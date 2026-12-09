@@ -1,5 +1,6 @@
 // Partida: saque, rali, IA, pontuação, replay e treino. Junta física, regras, golpes e a cena.
 import * as THREE from 'three';
+import { disposeTree } from '../render/dispose';
 import { Audio } from '../core/audio';
 import { Input, type PadSample } from '../core/input';
 import { isTouch, vibrate } from '../core/platform';
@@ -27,6 +28,8 @@ export interface MatchResult {
 export interface World { scene: THREE.Scene; rig: CameraRig; fx: Fx; opts: Options; hudRoot: HTMLElement }
 
 const STEP = 1 / 240;
+
+/** Libera geometrias, materiais e texturas de um objeto (evita acumular memória de vídeo a cada partida). */
 const a01 = (v: number) => Math.max(0, Math.min(1, (v - 20) / 79));
 const newStats = (): PlayerStats => ({ points: 0, winners: 0, errors: 0, aces: 0, topSpeed: 0, shots: 0 });
 
@@ -39,7 +42,7 @@ class Comp {
   input: PadSample | null = null;
   aim = { x: 0, d: 0.2 };
   move = { x: 0, z: 0 };
-  mode: 'play' | 'serve' | 'toss' | 'win' | 'lose' = 'play';
+  mode: 'play' | 'serve' | 'toss' | 'win' | 'lose' | 'pump' | 'miss' = 'play';
   stats = newStats();
   attrs: Attrs;
   serveType: ServeType = 'curto';
@@ -136,9 +139,10 @@ export class Match {
 
   dispose() {
     this.world.scene.remove(this.venue.group);
-    for (const c of this.comps) this.world.scene.remove(c.view.root);
-    if (this.machine) this.world.scene.remove(this.machine);
-    if (this.training.marker) this.world.scene.remove(this.training.marker);
+    clearTimeout(this.endTimer);
+    for (const c of this.comps) { this.world.scene.remove(c.view.root); c.view.dispose(); }
+    if (this.machine) { this.world.scene.remove(this.machine); disposeTree(this.machine); }
+    if (this.training.marker) { this.world.scene.remove(this.training.marker); disposeTree(this.training.marker); }
     this.venue.dispose();
     this.hud.dispose();
     this.world.fx.stopConfetti();
@@ -210,7 +214,6 @@ export class Match {
     this.acc += dt * speed;
     let n = 0;
     while (this.acc >= STEP && n < 40) { this.simStep(STEP); this.acc -= STEP; n++; }
-    Input.endFrame();
 
     // estado em tempo real
     switch (this.state) {
@@ -235,11 +238,13 @@ export class Match {
         if (this.stateT > 5.5 || (this.stateT > 2 && this.anyPress())) { this.setState('done'); this.finish(); }
         break;
     }
+    Input.endFrame(); // depois do switch: Enter/Espaço podem pular a intro e o fim de partida
 
     // visual
     const b = this.ball.p;
     const showBall = this.state !== 'intro' && this.state !== 'done' && this.state !== 'gameEnd' && this.state !== 'matchEnd' || (this.state === 'matchEnd' && this.stateT < 0.8);
     fx.setBall(b.x, b.y, b.z, showBall);
+    fx.spin.set(this.ball.w.x, this.ball.w.y, this.ball.w.z);
     fx.update(dt, this.state === 'rally');
     for (const c of this.comps) {
       c.view.root.position.set(c.pos.x, 0, c.pos.z);
@@ -334,7 +339,8 @@ export class Match {
   }
 
   private holdBall(srv: Comp) {
-    this.ball.p = { x: srv.pos.x - srv.right * 0.22, y: TABLE.H + 0.06, z: srv.sign * (TABLE.HL + 0.12) };
+    const dribble = this.state === 'serve' ? Math.abs(Math.sin(this.stateT * 5.5)) * 0.07 * Math.max(0, 1 - this.stateT / 2.5) : 0;
+    this.ball.p = { x: srv.pos.x - srv.right * 0.22, y: TABLE.H + 0.06 + dribble, z: srv.sign * (TABLE.HL + 0.12) };
     this.ball.v = { x: 0, y: 0, z: 0 };
     this.ball.w = { x: 0, y: 0, z: 0 };
   }
@@ -373,6 +379,7 @@ export class Match {
     o.ai?.onOpponentHit(this.simT);
     o.queued = null;
     o.from = { x: o.pos.x, z: o.pos.z };
+    o.view.splitStep();
     c.hplan = null;
     this.planHuman(o);
     // assistência: onde a bola vai quicar do lado do humano
@@ -502,6 +509,7 @@ export class Match {
     }
     if (e.type === 'net') {
       Audio.play('net', { vol: e.cord ? 0.5 : 0.9 });
+      this.venue.netHit(e.cord ? 0.4 : 1);
       this.ref.net();
       if (e.cord) this.hud.callout('FITA!', 'info', 0.8);
       const recv = this.comps[other(this.ref.hitter)];
@@ -643,7 +651,7 @@ export class Match {
     const rally = this.ref.shots;
     this.longestRally = Math.max(this.longestRally, rally);
     this.smashWinner = !err && this.swings.some((s) => s.i === res.winner && s.type === 'smash');
-    w.mode = 'win'; l.mode = 'lose';
+    w.mode = 'pump'; l.mode = 'miss';
     const outcome = this.score.point(res.winner);
     this.updateHudScore();
     const humanWon = w.setup.human;
@@ -697,6 +705,15 @@ export class Match {
     } else { Audio.play('vo_you_lose'); Audio.play('jingle_lose', { vol: 0.6 }); Audio.playMusic(null); }
   }
 
+  private ended = false;
+  private endTimer = 0;
+  private emit(r: MatchResult) {
+    if (this.ended) return; // o resultado sai uma vez só (fim do treino + sair, sair no fim etc.)
+    this.ended = true;
+    clearTimeout(this.endTimer);
+    this.onEnd?.(r);
+  }
+
   private finish() {
     const result: MatchResult = {
       winner: this.score.winner === -1 ? 1 : this.score.winner,
@@ -706,12 +723,14 @@ export class Match {
       longestRally: this.longestRally,
     };
     if (this.setup.mode === 'treino') result.training = { score: this.training.score, best: this.training.best, hits: this.training.hits };
-    this.onEnd?.(result);
+    this.emit(result);
   }
 
   /** Desistir / sair pelo menu de pausa. */
   quit() {
-    this.onEnd?.({ winner: 1, games: [...this.score.games] as [number, number], history: this.score.history, stats: [this.comps[0].stats, this.comps[1].stats], longestRally: this.longestRally, quit: true });
+    // partida já decidida (comemoração na tela): vale o resultado de verdade
+    if (this.score.winner !== -1 && this.setup.mode !== 'treino') { this.finish(); return; }
+    this.emit({ winner: 1, games: [...this.score.games] as [number, number], history: this.score.history, stats: [this.comps[0].stats, this.comps[1].stats], longestRally: this.longestRally, quit: true });
   }
 
   // ------------------------------------------------------------------ replay
@@ -853,7 +872,7 @@ export class Match {
       if (t.score > t.best) { t.best = t.score; try { localStorage.setItem('mesa-de-ouro:treino', String(t.best)); } catch { /* ok */ } }
       this.hud.callout('FIM DO TREINO', 'big', 3, `${t.score} pontos`);
       this.setState('done');
-      setTimeout(() => this.finish(), 1800);
+      this.endTimer = window.setTimeout(() => this.finish(), 1800);
     }
   }
 }

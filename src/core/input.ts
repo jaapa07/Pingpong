@@ -30,7 +30,8 @@ class InputManager {
   private mouseBtn: ShotType | null = null;
   mouseActive = false;
   private mouse = { x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, t: 0 };
-  touch = { active: false, sx: 0, sy: 0, btn: null as ShotType | null };
+  /** held: o analógico de toque está sendo segurado agora (só então ele manda na direção). */
+  touch = { active: false, held: false, sx: 0, sy: 0, btn: null as ShotType | null };
   private padPrev: boolean[][] = [[], []];
   onAnyKey: ((code: string) => void) | null = null;
   enabled = true;
@@ -101,6 +102,8 @@ class InputManager {
     let sx = kx, sy = ky;
     let pressed = this.keyShot(bind);
     const gp = this.pad(twoPlayers ? slot : 0);
+    // o último aparelho usado manda: teclado ou controle desligam a mira pelo mouse
+    if (kx !== 0 || ky !== 0 || (gp && (gp.sx !== 0 || gp.sy !== 0))) this.mouseActive = false;
     if (gp) {
       if (Math.abs(gp.sx) > Math.abs(sx)) sx = gp.sx;
       if (Math.abs(gp.sy) > Math.abs(sy)) sy = gp.sy;
@@ -108,7 +111,7 @@ class InputManager {
     }
     let mouse: PadSample['mouse'] = null;
     if (slot === 0) {
-      if (this.touch.active) {
+      if (this.touch.held) {
         sx = this.touch.sx; sy = this.touch.sy;
       }
       if (this.touch.btn) { pressed = pressed ?? this.touch.btn; this.touch.btn = null; }
@@ -127,7 +130,10 @@ class InputManager {
 
   /** Limpa os toques de tecla do quadro (chamar no fim do update). */
   endFrame() { this.hits.clear(); this.mouseBtn = null; }
-  clearAll() { this.hits.clear(); this.mouseBtn = null; this.touch.btn = null; }
+  clearAll() {
+    this.hits.clear(); this.mouseBtn = null;
+    this.touch.btn = null; this.touch.held = false; this.touch.sx = this.touch.sy = 0;
+  }
 }
 
 export const Input = new InputManager();

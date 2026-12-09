@@ -5,12 +5,14 @@
 // - Face da raquete (borracha vermelha no forehand, preta no backhand) inclinada conforme o golpe.
 // - Cabeça acompanha a bola. Saque com lançamento, comemoração e derrota.
 import * as THREE from 'three';
+import { disposeTree } from './dispose';
 import type { Look } from '../data/content';
 import type { ShotType } from '../game/shots';
 
 export interface AthleteState {
   vx: number; vz: number;
-  mode: 'play' | 'serve' | 'toss' | 'win' | 'lose' | 'idle';
+  /** pump: comemora o ponto (soco); miss: lamenta o ponto; win/lose: fim da partida. */
+  mode: 'play' | 'serve' | 'toss' | 'win' | 'lose' | 'pump' | 'miss' | 'idle';
   /** Posição da bola no mundo (para o olhar e para levar a raquete até ela). */
   ball?: { x: number; y: number; z: number } | null;
 }
@@ -122,6 +124,13 @@ export class AthleteView {
   private twistSmooth = 0;
   private wasMode: AthleteState['mode'] = 'play';
   private tossT = 0;
+  private modeT = 0;
+  private splitT = 9;
+  // rastro da raquete
+  private trail: THREE.Mesh;
+  private trailPts: THREE.Vector3[] = [];
+  private trailColor = new THREE.Color(1, 1, 1);
+  private static TRAIL_N = 14;
   facing = 1; // 1 = olha para -z (jogador 0); -1 = olha para +z
 
   constructor(look: Look, facing: 1 | -1, rubber = 0xd01818, label?: { name: string; number: number }) {
@@ -311,6 +320,45 @@ export class AthleteView {
     finger.position.set(0, GRIP - 0.06, -0.012); finger.rotation.z = 0.2;
     this.paddle.add(blade, handle, flare, grip, finger);
     this.root.add(this.paddle);
+
+    // rastro da raquete: faixa entre dois pontos da lâmina, que some do mais novo para o mais velho
+    const N = AthleteView.TRAIL_N;
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    const idx: number[] = [];
+    for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    tg.setIndex(idx);
+    this.trail = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    this.trail.frustumCulled = false;
+    this.trail.visible = false;
+    this.root.add(this.trail);
+  }
+
+  /** Pulinho de prontidão quando o adversário bate (split-step). */
+  splitStep() { this.splitT = 0; }
+
+  private updateTrail(show: boolean, top: THREE.Vector3, bottom: THREE.Vector3) {
+    if (!show) {
+      if (this.trailPts.length) this.trailPts.length = Math.max(0, this.trailPts.length - 4);
+    } else {
+      this.trailPts.unshift(top.clone(), bottom.clone());
+      if (this.trailPts.length > AthleteView.TRAIL_N * 2) this.trailPts.length = AthleteView.TRAIL_N * 2;
+    }
+    const n = this.trailPts.length / 2;
+    this.trail.visible = n >= 2;
+    if (!this.trail.visible) return;
+    const pos = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const col = this.trail.geometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < AthleteView.TRAIL_N; i++) {
+      const k = Math.min(i, n - 1);
+      const a = this.trailPts[k * 2], b = this.trailPts[k * 2 + 1];
+      pos.setXYZ(i * 2, a.x, a.y, a.z); pos.setXYZ(i * 2 + 1, b.x, b.y, b.z);
+      const f = Math.max(0, 1 - i / n);
+      const c = this.trailColor;
+      col.setXYZ(i * 2, c.r * f, c.g * f, c.b * f); col.setXYZ(i * 2 + 1, c.r * f * 0.35, c.g * f * 0.35, c.b * f * 0.35);
+    }
+    pos.needsUpdate = true; col.needsUpdate = true;
   }
 
   /** Inicia a animação de golpe. side: 1 forehand, -1 backhand. */
@@ -318,6 +366,7 @@ export class AthleteView {
     let key = type === 'saque' ? 'saque' : `${side === 1 ? 'fh' : 'bh'}_${type}`;
     if (!SWINGS[key]) key = side === 1 ? 'fh_topspin' : 'bh_topspin';
     this.swing = { key, p: 0, dur, side: type === 'saque' ? 1 : side, locked: null, hit: false };
+    this.trailColor.setHex(type === 'smash' ? 0xffc400 : type === 'topspin' || type === 'flick' ? 0xff6a50 : type === 'corte' ? 0x58b8ff : 0xdddddd);
   }
 
   /** O contato aconteceu agora: sincroniza a animação e trava a raquete na bola. */
@@ -386,7 +435,10 @@ export class AthleteView {
     const speed = Math.hypot(s.vx, s.vz);
     const moving = clamp(speed / 2.4, 0, 1);
     if (s.mode === 'toss' && this.wasMode !== 'toss') this.tossT = 0;
+    if (s.mode !== this.wasMode) this.modeT = 0;
     this.tossT += dt;
+    this.modeT += dt;
+    this.splitT += dt;
     this.wasMode = s.mode;
     const ball = s.ball ? this.toLocal(s.ball) : null;
     this.celebrate = s.mode === 'win' ? this.celebrate + dt : 0;
@@ -437,13 +489,28 @@ export class AthleteView {
     let jump = 0;
     if (s.mode === 'serve') {
       if (!sw) { handR.set(0.34, 0.92, 0.0); tilt = 0.5; twist = -0.25; }
-      handL.set(-0.22, 0.79, -0.23);
+      if (ball && Math.abs(ball.x) < 0.6 && ball.z > -0.6 && ball.z < 0.2) handL.set(ball.x, ball.y - 0.035, ball.z);
+      else handL.set(-0.22, 0.79, -0.23);
       lean = 0.3;
     } else if (s.mode === 'toss') {
       const k = clamp(this.tossT / 0.18, 0, 1);
       handL.set(-0.22, 0.79 + 0.33 * ease(k), -0.24 - 0.04 * k);
       if (!sw) { handR.set(0.4, 0.96, 0.12); tilt = 0.55; twist = -0.5; }
       lean = 0.28;
+    } else if (s.mode === 'pump') {
+      // soco no ar: sobe e puxa o punho para baixo com o corpo
+      const t = this.modeT;
+      const up = ease(clamp(t / 0.2, 0, 1)), pull = ease(clamp((t - 0.25) / 0.18, 0, 1));
+      handR.set(0.24, 1.08 + up * 0.32 - pull * 0.34, -0.22 + pull * 0.08);
+      tilt = 0; twist = 0.25 * pull; lean = 0.2 + pull * 0.25; side = 1; swingW = 0;
+      crouchX = pull * 0.05;
+      this.swing = null;
+    } else if (s.mode === 'miss') {
+      // lamenta: mão livre na cintura, raquete baixa, balança a cabeça
+      handR.set(0.3, 0.86, -0.1); handL.set(-0.2, 0.96, 0.04);
+      tilt = -1.0; lean = 0.42; side = 1;
+      pitchExtra = 0.25;
+      this.swing = null;
     } else if (s.mode === 'win') {
       const c = this.celebrate;
       jump = Math.max(0, Math.sin(c * 6.5)) * 0.13 * Math.exp(-c * 0.5);
@@ -461,6 +528,7 @@ export class AthleteView {
     twist = this.twistSmooth;
 
     // ---------- pés e quadril
+    if (this.splitT < 0.3 && s.mode === 'play') jump += Math.sin(Math.PI * this.splitT / 0.3) * 0.045;
     this.updateFeet(dt, s.vx, s.vz, jump);
     let stepLift = 0;
     for (const f of this.feet) if (f.t < 1) stepLift = Math.max(stepLift, Math.sin(Math.PI * f.t));
@@ -482,7 +550,8 @@ export class AthleteView {
     }
     this.headYaw += (clamp(yaw, -0.9, 0.9) - this.headYaw) * Math.min(1, dt * 10);
     this.headPitch += (pitch - this.headPitch) * Math.min(1, dt * 10);
-    this.head.rotation.set(lean * 0.85 + this.headPitch - pitchExtra, this.headYaw, 0, 'YXZ');
+    const shake = s.mode === 'miss' ? Math.sin(this.modeT * 10) * 0.4 * Math.exp(-this.modeT * 1.5) : 0;
+    this.head.rotation.set(lean * 0.85 + this.headPitch - pitchExtra, this.headYaw + shake, 0, 'YXZ');
     if (this.tail) this.tail.rotation.x = 0.25 + Math.sin(this.time * 7) * 0.05 * (1 + moving * 3) + lean * 0.5 + clamp(lvz * 0.15, -0.3, 0.3);
 
     this.root.updateMatrixWorld(true);
@@ -510,7 +579,8 @@ export class AthleteView {
     const uHint = side === 1 ? new THREE.Vector3(0.72, 0.62, -0.25) : new THREE.Vector3(-0.72, 0.6, -0.25);
     if (!sw && s.mode === 'play') uHint.lerp(new THREE.Vector3(0.25, 0.85, -0.45), 0.5);
     if (s.mode === 'win') uHint.set(0.1, 1, 0.1);
-    if (s.mode === 'lose') uHint.set(0.2, -1, -0.3);
+    if (s.mode === 'lose' || s.mode === 'miss') uHint.set(0.2, -1, -0.3);
+    if (s.mode === 'pump') uHint.set(0.15, 1, 0.2);
     const nz = this.normalSmooth.clone();
     const uy = uHint.clone().addScaledVector(nz, -uHint.dot(nz)).normalize();
     const ux = new THREE.Vector3().crossVectors(uy, nz).normalize();
@@ -518,7 +588,8 @@ export class AthleteView {
     // a lâmina vai até onde deve encontrar a bola; o punho fica atrás dela, na linha do cabo
     this.handRSmooth.lerp(handR, Math.min(1, dt * (sw ? 40 : 12)));
     const wristR = this.handRSmooth.clone().addScaledVector(uy, -(sw ? GRIP : GRIP * 0.5));
-    this.handLSmooth.lerp(handL, Math.min(1, dt * 14));
+    this.handLSmooth.lerp(handL, Math.min(1, dt * (s.mode === 'serve' ? 30 : 14)));
+    const showTrail = !!sw && sw.p > 0.34 && sw.p < 0.78 && sw.key !== 'fh_bloqueio' && sw.key !== 'bh_bloqueio';
 
     for (let i = 0; i < 2; i++) {
       const sh = P(this.shAnchor[i]);
@@ -540,6 +611,13 @@ export class AthleteView {
         this.handL.quaternion.setFromUnitVectors(Y, d.negate());
       }
     }
+    // depois do IK: o punho já foi trazido para dentro do alcance
+    this.updateTrail(showTrail, wristR.clone().addScaledVector(uy, GRIP + 0.075), wristR.clone().addScaledVector(uy, GRIP - 0.045));
+  }
+
+  /** Libera a memória de vídeo do atleta. */
+  dispose() {
+    disposeTree(this.root);
   }
 
   private seg(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) {

@@ -1,5 +1,6 @@
 // Arena: mesa oficial, rede, piso, placas, telão, arquibancada, juiz e luzes.
 import * as THREE from 'three';
+import { disposeTree } from '../render/dispose';
 import { SPONSORS, type Arena } from '../data/content';
 import { TABLE } from '../game/physics';
 import { Crowd } from './crowd';
@@ -10,6 +11,8 @@ export interface Venue {
   crowd: Crowd | null;
   board: Board;
   update: (dt: number) => void;
+  /** A bola bateu na rede: ela balança. */
+  netHit: (strength: number) => void;
   dispose: () => void;
 }
 
@@ -64,6 +67,7 @@ export function buildVenue(arena: Arena, quality: 'baixa' | 'alta'): Venue {
   const net = new THREE.Mesh(new THREE.PlaneGeometry(netW, TABLE.NET_H - 0.012), netMat);
   net.position.set(0, TABLE.H + (TABLE.NET_H - 0.012) / 2, 0);
   g.add(net);
+  let netShake = 0, netT = 0;
   box(netW, 0.014, 0.008, white, 0, TABLE.H + TABLE.NET_H - 0.007, 0);
   for (const sx of [-1, 1]) {
     box(0.025, TABLE.NET_H + 0.01, 0.025, std(0x111111, 0.4, 0.5), sx * (netW / 2 + 0.01), TABLE.H + TABLE.NET_H / 2, 0);
@@ -236,18 +240,20 @@ export function buildVenue(arena: Arena, quality: 'baixa' | 'alta'): Venue {
     group: g,
     crowd,
     board,
+    netHit(strength) { netShake = Math.min(1, netShake + strength); netT = 0; },
     update(dt) {
       t += dt;
+      if (netShake > 0.001) {
+        netT += dt;
+        net.position.z = Math.sin(netT * 55) * 0.012 * netShake;
+        net.rotation.x = Math.sin(netT * 55 + 0.6) * 0.05 * netShake;
+        netShake *= Math.exp(-dt * 6);
+      } else { net.position.z = 0; net.rotation.x = 0; }
       crowd?.update(dt);
       for (const a of animated) a(dt, t);
     },
     dispose() {
-      g.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
-        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose();
-      });
+      disposeTree(g);
       void fogColor;
     },
   };

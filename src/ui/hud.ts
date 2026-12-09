@@ -54,10 +54,10 @@ export class Hud {
     };
     stick.addEventListener('pointerdown', (e) => {
       id = e.pointerId; const r = stick.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2;
-      Input.touch.active = true; stick.setPointerCapture(id); move(e);
+      Input.touch.active = true; Input.touch.held = true; stick.setPointerCapture(id); move(e);
     });
     stick.addEventListener('pointermove', move);
-    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; Input.touch.sx = Input.touch.sy = 0; knob.style.transform = ''; };
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; Input.touch.held = false; Input.touch.sx = Input.touch.sy = 0; knob.style.transform = ''; };
     stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
     const btns = el('div', 'tbtns');
     const mk = (label: string, shot: ShotType, cls: string) => {
@@ -69,7 +69,11 @@ export class Hud {
     this.touch.append(stick, btns);
   }
 
-  dispose() { removeEventListener('pointerdown', this.onAnyPointer); this.root.remove(); }
+  dispose() {
+    removeEventListener('pointerdown', this.onAnyPointer);
+    Input.touch.held = false; Input.touch.sx = Input.touch.sy = 0; Input.touch.btn = null;
+    this.root.remove();
+  }
 
   showBoard(on: boolean) { this.board.classList.toggle('hidden', !on); }
   show(on: boolean) { this.root.classList.toggle('hidden', !on); }
@@ -89,7 +93,11 @@ export class Hud {
 
   setScore(points: [number, number], games: [number, number], server: 0 | 1 | -1) {
     this.rows.forEach((r, i) => {
-      (r.querySelector('.sb-pts') as HTMLElement).textContent = String(points[i]);
+      const pe = r.querySelector('.sb-pts') as HTMLElement, v = String(points[i]);
+      if (pe.textContent !== v) {
+        pe.textContent = v;
+        if (v !== '0') { pe.classList.remove('bump'); void pe.offsetWidth; pe.classList.add('bump'); }
+      }
       (r.querySelector('.sb-games') as HTMLElement).textContent = String(games[i]);
       r.classList.toggle('serving', server === i);
     });
