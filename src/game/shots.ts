@@ -24,6 +24,23 @@ export interface ShotIntent {
   stretch: number;   // 0..1 (1 = no limite do alcance)
   /** Pressão sobre quem bate (0..1): bola rápida, com muito efeito ou que obrigou a correr. */
   pressure?: number;
+  /** Força carregada segurando o botão (0 = toque rápido, seguro .. 1 = carga máxima, rápida e arriscada). Sem valor = neutra. */
+  power?: number;
+}
+
+/**
+ * Efeito da força carregada. Um toque deixa a bola segura, mas mais lenta (o adversário ataca mais fácil).
+ * A carga máxima dá velocidade e efeito; o risco extra depende do timing e da bola: em bola fácil (alta, lenta, sem pressão)
+ * e bem no tempo, quase não custa; em bola difícil ou fora do tempo, custa caro.
+ */
+export function powerEffect(power: number | undefined, timing = 1, easy = 1) {
+  if (power === undefined) return { err: 1, pace: 1, spin: 1 };
+  const p = Math.max(0, Math.min(1, power));
+  return {
+    err: 0.93 + p * (1.0 * Math.max(0, 0.88 - timing) + 0.35 * (1 - easy) - 0.06 * easy),
+    pace: 0.8 + 0.55 * p,
+    spin: 0.85 + 0.4 * p,
+  };
 }
 
 export interface ShotResult {
@@ -150,6 +167,9 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
       break;
   }
   if (attacking) err *= 1 - TUNE.easySafe * easy;
+  const pw = powerEffect(intent.type === 'bloqueio' ? undefined : intent.power, intent.timing, easy);
+  why(err * Math.max(0, pw.err - 1) * 2.2, 'Força máxima: a bola sai rápida, mas arrisca mais (segure menos)');
+  err *= pw.err;
   err *= errMul;
   // a pressão vale para todos (inclusive a CPU mais forte): bola rápida, com efeito, corrida e rali longo
   err += press * TUNE.pressK * (1.25 - 0.6 * a01(attrs.reflexo));
@@ -165,7 +185,8 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
   if (attacking) pace *= 1 + TUNE.easyPace * easy - 0.12 * press;          // iniciativa
   if (intent.type === 'bloqueio') pace = (2.6 + 0.4 * inSpeed) * (0.85 + 0.15 * intent.timing); // bloqueio devolve a força que veio
   if (intent.type === 'flick' && overTable) pace *= 1.12;
-  const top = prof.top * (0.6 + 0.6 * a01(attrs.efeito)) * (intent.type === 'bloqueio' ? 1 : 0.8 + 0.2 * intent.timing);
+  pace *= pw.pace;
+  const top = pw.spin * prof.top * (0.6 + 0.6 * a01(attrs.efeito)) * (intent.type === 'bloqueio' ? 1 : 0.8 + 0.2 * intent.timing);
   const side = intent.type === 'topspin' ? intent.aimX * 40 : 0;
   const dir = { x: tx - ball.p.x, y: 0, z: tz - ball.p.z };
   const dist = Math.hypot(dir.x, dir.z);

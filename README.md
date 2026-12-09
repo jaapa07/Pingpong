@@ -56,9 +56,14 @@ No modo 2 jogadores (teclas fixas): **J1** usa W A S D com F (topspin), G (corte
 
 **Movimento automático (padrão):** o atleta corre sozinho até a bola depois de um tempo de reação, e você só cuida do golpe, da mira e do timing. Em **Opções → Movimento → Manual** você também controla o deslocamento.
 
-**Ajudas visuais:** um alvo azul mostra na mesa adversária para onde vai a sua mira. Um anel branco encolhe até encaixar no anel do ponto de contato: quando ele fica dourado, é a hora de apertar.
+**Ajudas visuais:** um alvo azul mostra na mesa adversária para onde vai a sua mira. Um anel branco encolhe até encaixar no anel do ponto de contato: quando ele fica dourado, é a hora de soltar.
 
-**Dica:** aperte o golpe um pouco antes de a bola chegar. O timing aparece na tela (PERFEITO, BOM, ATRASADO, ADIANTADO) e muda a velocidade e a precisão do golpe. Se você não apertar nada, o atleta faz um bloqueio automático, que é fraco.
+**Segurar e soltar:** aperte o botão do golpe e segure. A barra de força enche (SEGURA → FORTE → MÁXIMA) e o atleta arma o braço. A raquete bate quando você **solta**.
+- Um toque rápido é seguro, mas lento, e o adversário ataca fácil.
+- A carga máxima é rápida, tem mais efeito e aperta o adversário. Em compensação, erra mais em bola difícil ou fora do tempo.
+- Vale a pena carregar na bola alta e lenta.
+
+**Dica:** solte o golpe quando o anel fechar, um pouco antes de a bola chegar. O timing aparece na tela (PERFEITO, BOM, ATRASADO, ADIANTADO) e muda a velocidade e a precisão do golpe. Se ainda estiver segurando quando a bola chegar, a batida sai atrasada. Se você não apertar nada, o atleta faz um bloqueio automático, que é fraco.
 
 ## O que tem
 

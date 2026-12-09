@@ -23,15 +23,17 @@ export interface PlayerSetup { athlete: Athlete; human: boolean; diff: Difficult
 export interface MatchSetup { mode: MatchMode; players: [PlayerSetup, PlayerSetup]; arena: Arena; bestOf: number; title: string; lesson?: boolean }
 
 /** Tutorial: cada etapa diz que bola a máquina joga e o que conta como acerto. */
-interface LessonStep { title: string; text: (touch: boolean) => string; need: number; top: number; pace: number; ok: (h: { type: ShotType; timing: number; inTarget: boolean }) => boolean }
+interface LessonStep { title: string; text: (touch: boolean) => string; need: number; top: number; pace: number; miss: string; ok: (h: { type: ShotType; timing: number; power: number; inTarget: boolean }) => boolean }
 const LESSON: LessonStep[] = [
-  { title: 'Devolva a bola', need: 3, top: 180, pace: 6.5, ok: () => true,
-    text: (t) => `O atleta corre sozinho. ${t ? 'Toque em TOP' : `Clique ou aperte ${soloKeyLabel('topspin')}/Espaço`} quando a bola chegar perto e devolva para o outro lado.` },
-  { title: 'Acerte o tempo', need: 2, top: 180, pace: 7, ok: (h) => h.timing > 0.6,
-    text: () => 'Bata quando o anel em volta da bola fechar: o tempo BOM ou PERFEITO deixa a bola mais firme.' },
-  { title: 'Bola cortada pede topspin', need: 2, top: -200, pace: 5.5, ok: (h) => h.type === 'topspin' || h.type === 'corte',
+  { title: 'Devolva a bola', need: 3, top: 180, pace: 6.5, miss: '', ok: () => true,
+    text: (t) => `O atleta corre sozinho. ${t ? 'Toque em TOP' : `Clique ou aperte ${soloKeyLabel('topspin')}/Espaço`} quando a bola chegar perto: a raquete bate quando você solta.` },
+  { title: 'Solte no tempo', need: 2, top: 180, pace: 7, miss: 'Solte quando o anel fechar', ok: (h) => h.timing > 0.6,
+    text: () => 'A batida acontece quando você SOLTA o botão. Solte quando o anel em volta da bola fechar: BOM ou PERFEITO deixa a bola mais firme.' },
+  { title: 'Carregue a força', need: 2, top: 40, pace: 4.6, miss: 'Segure até a barra ficar vermelha e solte no anel', ok: (h) => h.power >= 0.8 && h.timing > 0.5,
+    text: (t) => `Bola alta e lenta é para atacar: SEGURE ${t ? 'o TOP' : 'o botão'} até a barra de força ficar vermelha (MÁXIMA) e solte quando o anel fechar. Um toque rápido é seguro, mas lento; a carga máxima é rápida e arriscada.` },
+  { title: 'Bola cortada pede topspin', need: 2, top: -200, pace: 5.5, miss: 'Use topspin ou corte', ok: (h) => h.type === 'topspin' || h.type === 'corte',
     text: (t) => `O rastro azul é corte (backspin). Responda com topspin bem no tempo ou com corte (${t ? 'botão CORTE' : `clique direito ou ${soloKeyLabel('corte')}`}).` },
-  { title: 'Mire no alvo amarelo', need: 2, top: 200, pace: 6.5, ok: (h) => h.inTarget,
+  { title: 'Mire no alvo amarelo', need: 2, top: 200, pace: 6.5, miss: 'Mire no alvo amarelo', ok: (h) => h.inTarget,
     text: (t) => t ? 'Segure o analógico para a direção do alvo antes de bater.' : 'Aponte o mouse (ou segure as teclas de direção) para onde quer jogar. O alvo azul mostra a sua mira.' },
 ];
 const LESSON_KEY = 'mesa-de-ouro:tutorial';
@@ -44,6 +46,8 @@ export interface MatchResult {
 export interface World { scene: THREE.Scene; rig: CameraRig; fx: Fx; opts: Options; hudRoot: HTMLElement }
 
 const STEP = 1 / 240;
+/** Tempo de jogo segurando o golpe até a força máxima (no ritmo Normal, cerca de 0,55 s reais). */
+const CHARGE_FULL = 0.4;
 
 /** Libera geometrias, materiais e texturas de um objeto (evita acumular memória de vídeo a cada partida). */
 const a01 = (v: number) => Math.max(0, Math.min(1, (v - 20) / 79));
@@ -58,7 +62,9 @@ class Comp {
   view: AthleteView;
   pos = { x: 0, z: 0 };
   vel = { x: 0, z: 0 };
-  queued: { type: ShotType; at: number } | null = null;
+  queued: { type: ShotType; at: number; power?: number } | null = null;
+  /** Golpe sendo segurado (carregando a força) desde o tempo de jogo `start`. */
+  charge: { type: ShotType; start: number } | null = null;
   ai: AiBrain | null = null;
   input: PadSample | null = null;
   aim = { x: 0, d: 0.2 };
@@ -117,7 +123,9 @@ export class Match {
   private replaySwing = 0;
   private replayContact = 0;
   private machine: THREE.Group | null = null;
-  private lesson = { step: 0, count: 0, type: 'topspin' as ShotType, timing: 0 };
+  /** Força do último golpe (pesa na pressão de quem recebe). */
+  private lastPower = 0;
+  private lesson = { step: 0, count: 0, type: 'topspin' as ShotType, timing: 0, power: 0 };
   private training = { score: 0, combo: 1, hits: 0, time: 60, target: { x: 0, z: 0 }, marker: null as THREE.Mesh | null, best: 0, next: 0 };
   private evs: BallEvent[] = [];
   private contacts: { t: number; i: Pid; type: ShotType | 'saque'; side: 1 | -1; b: V3 }[] = [];
@@ -180,9 +188,10 @@ export class Match {
   private setState(s: State) { this.state = s; this.stateT = 0; }
 
   private resetPositions() {
+    this.lastPower = 0;
     for (const c of this.comps) {
       c.pos.x = 0; c.pos.z = c.sign * (c.ai ? c.ai.homeZ() : TABLE.HL + 0.6);
-      c.vel.x = c.vel.z = 0; c.queued = null; c.mode = 'play';
+      c.vel.x = c.vel.z = 0; c.queued = null; c.charge = null; c.view.cancelHold(); c.mode = 'play';
       c.ai?.reset();
     }
   }
@@ -232,9 +241,12 @@ export class Match {
     this.stateT += dt;
     const fx = this.world.fx;
     const rig = this.world.rig;
-    if (this.state === 'replay') { this.updateReplay(dt); fx.update(dt, true); rig.update(dt); return; }
+    if (this.state === 'replay') { this.hud.charge(null); this.updateReplay(dt); fx.update(dt, true); rig.update(dt); return; }
     this.readInput(dt);
     this.handlePresses();
+    const charging = this.comps.find((c) => c.charge);
+    for (const c of this.comps) if (c.charge) c.view.setWind(this.chargeOf(c));
+    this.hud.charge(charging && !this.twoPlayers ? this.chargeOf(charging) : null, charging ? SHOT_LABEL[charging.charge!.type].toUpperCase() : '');
 
     let speed = this.world.opts.speed;
     if (this.hitStop > 0) { this.hitStop -= dt; speed *= 0.12; }
@@ -305,13 +317,36 @@ export class Match {
         const y = this.ball.p.y - TABLE.H;
         if (this.ball.v.y < 0.6) this.strikeServe(c, Math.max(0.1, 1 - Math.abs(y - 0.2) / 0.18));
       } else if (this.state === 'rally') {
-        c.queued = { type: p, at: this.simT };
-        const side: 1 | -1 = c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
-        c.view.startSwing(p, side);
-        this.swings.push({ t: this.simT, i: c.i, type: p, side });
-        Audio.play(`swish${1 + ((Math.random() * 3) | 0)}`, { vol: 0.35, rate: 1.2 });
+        // segurar carrega a força; a batida acontece ao soltar (releaseShot)
+        c.charge = { type: p, start: this.simT };
+        c.queued = null;
+        c.view.startSwing(p, c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1, 0.34, true);
       }
     }
+    for (const c of this.comps) {
+      if (!c.charge || !c.input) continue;
+      if (this.state !== 'rally') { c.charge = null; c.view.cancelHold(); continue; }
+      const inp = c.input;
+      // soltou (ou o aparelho perdeu o botão sem avisar: conta como soltar)
+      if (inp.released === c.charge.type || inp.held !== c.charge.type) this.releaseShot(c);
+    }
+  }
+
+  /** Força carregada (0..1) de quem está segurando o golpe. */
+  private chargeOf(c: Comp) {
+    return c.charge ? Math.min(1, (this.simT - c.charge.start) / CHARGE_FULL) : 0;
+  }
+
+  /** Soltou o botão: a raquete vai à bola com a força carregada. O timing conta a partir daqui. */
+  private releaseShot(c: Comp) {
+    const ch = c.charge!;
+    const power = this.chargeOf(c);
+    c.charge = null;
+    c.queued = { type: ch.type, at: this.simT, power };
+    const side: 1 | -1 = c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
+    c.view.releaseSwing(ch.type, side);
+    this.swings.push({ t: this.simT, i: c.i, type: ch.type, side });
+    Audio.play(`swish${1 + ((Math.random() * 3) | 0)}`, { vol: 0.3 + 0.2 * power, rate: 1.3 - 0.2 * power });
   }
 
   /** Marcadores de ajuda: mira na mesa adversária e anel de timing no ponto de contato. */
@@ -592,7 +627,8 @@ export class Match {
   }
 
   private hit(c: Comp, stretch: number) {
-    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0, autoBlock = false;
+    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0, autoBlock = false, held = false;
+    let power: number | undefined;
     if (c.ai) {
       const plan = c.ai.plan;
       type = plan?.shot ?? 'bloqueio';
@@ -605,10 +641,13 @@ export class Match {
         this.swings.push({ t: this.simT, i: c.i, type, side });
       }
     } else {
+      // ainda segurando quando a bola chegou: bate agora, atrasado, com a força que deu para carregar
+      if (c.charge) { held = true; this.releaseShot(c); }
       const q = c.queued;
       aimX = c.aim.x; aimDepth = c.aim.d;
       if (q) {
         type = q.type;
+        power = q.power;
         const tr = humanTiming(this.simT - q.at, c.attrs.reflexo);
         timing = tr.timing; timingLabel = tr.label; cls = tr.cls; timingMs = tr.ms;
       } else {
@@ -629,12 +668,13 @@ export class Match {
     c.hplan = null;
     const incomingSpeed = Math.hypot(this.ball.v.x, this.ball.v.y, this.ball.v.z);
     const moved = Math.hypot(c.pos.x - c.from.x, c.pos.z - c.from.z);
-    const pressure = pressureOf(this.ball, moved, this.ref.shots);
-    const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure }, c.attrs, this.rand, c.errMul());
+    const pressure = pressureOf(this.ball, moved, this.ref.shots, this.lastPower);
+    const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure, power }, c.attrs, this.rand, c.errMul());
     this.ball.v = res.v; this.ball.w = res.w;
+    this.lastPower = power ?? 0;
     if (c.setup.human) {
       c.lastWhy = autoBlock ? 'Sem golpe: o atleta só bloqueou (aperte um golpe antes da bola chegar)'
-        : res.cause === 'timing' ? `${timingMs < 0 ? 'Atrasado' : 'Adiantado'} ${Math.abs(timingMs)} ms: aperte quando o anel fechar`
+        : res.cause === 'timing' ? (held ? 'Segurou demais: solte o botão quando o anel fechar' : `Soltou ${timingMs < 0 ? 'tarde' : 'cedo'} (${Math.abs(timingMs)} ms): solte quando o anel fechar`)
         : res.cause;
     }
     this.oppChip(c, SHOT_LABEL[type]);
@@ -652,8 +692,8 @@ export class Match {
     if (c.setup.human) vibrate(type === 'smash' ? 28 : 14);
     if (this.world.opts.shake && (type === 'smash' || (c.setup.human && timing > 0.85))) this.hitStop = type === 'smash' ? 0.07 : 0.045;
     if (c.setup.human && timing > 0.85 && type !== 'smash') fx.burst(this.tmp, 14, 1.6, 0xffd400);
-    if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type], timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
-    if (this.setup.mode === 'treino') { this.training.hits++; this.lesson.type = type; this.lesson.timing = autoBlock ? 0 : timing; }
+    if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type] + (power !== undefined ? ` · ${power < 0.34 ? 'segura' : power < 0.8 ? 'forte' : 'máxima'}` : ''), timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
+    if (this.setup.mode === 'treino') { this.training.hits++; this.lesson.type = type; this.lesson.timing = autoBlock ? 0 : timing; this.lesson.power = power ?? 0; }
     this.hud.setRally(this.ref.shots >= 4 ? `Rali ${this.ref.shots}` : '');
     if (this.ref.shots >= 8) this.venue.crowd?.cheer(Math.min(0.5, this.ref.shots * 0.03));
     this.afterStrike(c);
@@ -909,8 +949,8 @@ export class Match {
   private lessonHit(inTarget: boolean) {
     const L = this.lesson, step = LESSON[L.step];
     if (!step) return;
-    if (!step.ok({ type: L.type, timing: L.timing, inTarget })) {
-      this.hud.callout('QUASE', 'info', 0.9, L.step === 1 ? 'Espere o anel fechar' : L.step === 2 ? 'Use topspin ou corte' : L.step === 3 ? 'Mire no alvo amarelo' : '');
+    if (!step.ok({ type: L.type, timing: L.timing, power: L.power, inTarget })) {
+      this.hud.callout('QUASE', 'info', 0.9, step.miss);
       return;
     }
     L.count++;
@@ -934,7 +974,7 @@ export class Match {
   private trainingHud() {
     if (this.setup.lesson) {
       const L = this.lesson, step = LESSON[L.step];
-      if (this.training.marker) this.training.marker.visible = L.step === 3;
+      if (this.training.marker) this.training.marker.visible = L.step === LESSON.length - 1;
       if (step && this.state !== 'done') this.hud.lesson(`${L.step + 1}/${LESSON.length} · ${step.title}`, step.text(isTouch), `${L.count} de ${step.need}`);
       this.hud.setRally('');
       return;

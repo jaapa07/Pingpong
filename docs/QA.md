@@ -102,6 +102,17 @@ O rali médio caiu de 11–22 para 6–9 golpes. Antes, só topspin vencia tudo;
 | Sacar com a tecla nova na partida | ok (J remapeado para corte lança o saque curto) |
 | Save com tecla repetida, reservada ou inválida | volta ao padrão (teste automático) |
 
+## Segurar e soltar (rodada 4)
+
+| Verificação | Resultado |
+|---|---|
+| Teclado (eventos reais de keydown/keyup) | toque rápido = "segura"; segurar 0,45 s = "máxima"; barra e braço armado aparecem |
+| Toque (Pixel 7, botão TOP) | mesma coisa; o botão fica aceso enquanto é segurado |
+| Tutorial, 5 etapas por robô | concluído, incluindo a etapa "Carregue a força" |
+| Segurar até a bola chegar | bate atrasado, com aviso "Segurou demais" |
+| Fim do ponto com o botão apertado | a carga é cancelada e o braço volta |
+| Erros no console | nenhum |
+
 ## Pendências conhecidas, não bloqueantes
 
 - **"TROCA DE LADO":** no game decisivo a chamada aparece, mas os atletas não trocam fisicamente de lado. É só visual e não afeta as regras.

@@ -21,7 +21,7 @@ interface P {
   press: number; // instante do aperto (humano)
 }
 
-export interface SimConfig { diff: Difficulty; opp: Athlete; human: Attrs; sigmaMs: number; strat: Strat; aim: Aim; points: number }
+export interface SimConfig { diff: Difficulty; opp: Athlete; human: Attrs; sigmaMs: number; strat: Strat; aim: Aim; points: number; power?: number }
 export interface SimStats {
   humanPts: number; total: number; rallies: number[]; reasons: Record<string, number>; winners: number;
   shotUse: Record<string, number>; shotErr: Record<string, number>; timingAvg: number; aces: number; forced: number;
@@ -53,7 +53,7 @@ export function runSim(cfg: SimConfig): SimStats {
     const server: Pid = (n >> 1) % 2 === 0 ? 0 : 1;
     for (const p of ps) { p.pos = { x: 0, z: p.sign * (p.ai ? p.ai.homeZ() : TABLE.HL + 0.6) }; }
     const ref = new Referee();
-    let simT = 0;
+    let simT = 0, lastPower = 0;
     const lastType: [string, string] = ['', ''];
     const lastPress: [number, number] = [0, 0];
     const ball: Ball = { p: { x: 0, y: 1, z: 0 }, v: { x: 0, y: 0, z: 0 }, w: { x: 0, y: 0, z: 0 } };
@@ -170,9 +170,10 @@ export function runSim(cfg: SimConfig): SimStats {
           tSum += timing; tN++;
         }
         const moved = Math.hypot(c.pos.x - c.from.x, c.pos.z - c.from.z);
-        const pressure = pressureOf(ball, moved, ref.shots);
-        const r = planShot(ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure }, c.attrs, rand, c.errMul);
-        ball.v = r.v; ball.w = r.w;
+        const pressure = pressureOf(ball, moved, ref.shots, lastPower);
+        const shotPower = c.ai || type === 'bloqueio' ? undefined : cfg.power === -1 ? (ball.p.y - TABLE.H > 0.17 && Math.hypot(ball.v.x, ball.v.y, ball.v.z) < 9 ? 1 : 0.15) : cfg.power;
+        const r = planShot(ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure, power: shotPower }, c.attrs, rand, c.errMul);
+        ball.v = r.v; ball.w = r.w; lastPower = shotPower ?? 0;
         { const sp = Math.hypot(r.v.x, r.v.y, r.v.z); DIAG.spd[c.i] += sp; DIAG.n[c.i]++; DIAG.st[c.i] += stretch; if (sp > 12) DIAG.fast[c.i]++; if (c.ai) DIAG.aiShots[type] = (DIAG.aiShots[type] ?? 0) + 1; }
         ref.hit(c.i);
         lastType[c.i] = type; lastPress[c.i] = pressure;

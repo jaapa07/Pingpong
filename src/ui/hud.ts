@@ -22,6 +22,8 @@ export class Hud {
   private oppTimer = 0;
   private meter = el('div', 'meter hidden', '<div class="meter-fill"></div><div class="meter-ideal"></div><span>SAQUE</span>');
   private hint = el('div', 'hint');
+  private chargeEl = el('div', 'charge hidden', '<div class="charge-bar"><div class="charge-fill"></div></div><span></span>');
+  private chargeKey = '';
   private stats = el('div', 'rally');
   private lessonEl = el('div', 'lesson hidden');
   private touch = el('div', 'touch hidden');
@@ -38,7 +40,7 @@ export class Hud {
     }
     this.pauseBtn.setAttribute('aria-label', 'Pausar');
     this.pauseBtn.addEventListener('click', () => this.onPause?.());
-    this.root.append(this.board, this.call, this.sub, this.shot, this.opp, this.meter, this.hint, this.stats, this.lessonEl, this.touch, this.pauseBtn);
+    this.root.append(this.board, this.call, this.sub, this.shot, this.opp, this.meter, this.chargeEl, this.hint, this.stats, this.lessonEl, this.touch, this.pauseBtn);
     parent.append(this.root);
     this.buildTouch();
     addEventListener('pointerdown', this.onAnyPointer);
@@ -65,7 +67,17 @@ export class Hud {
     const btns = el('div', 'tbtns');
     const mk = (label: string, shot: ShotType, cls: string) => {
       const b = el('button', 'tbtn ' + cls, label);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Input.touch.btn = shot; Input.touch.active = true; vibrate(8); });
+      let pid = -1;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch { /* ponteiro sintético ou já solto */ }
+        Input.touch.btn = shot; Input.touch.hold = shot; Input.touch.active = true; b.classList.add('hold'); vibrate(8);
+      });
+      // segurar carrega a força; soltar é a hora da batida
+      const up = (e: PointerEvent) => {
+        if (e.pointerId !== pid) return; pid = -1; b.classList.remove('hold');
+        if (Input.touch.hold === shot) { Input.touch.hold = null; Input.touch.up = shot; }
+      };
+      b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
       btns.append(b);
     };
     mk('SMASH', 'smash', 'b-smash'); mk('FLICK', 'flick', 'b-flick'); mk('TOP', 'topspin', 'b-top'); mk('CORTE', 'corte', 'b-corte');
@@ -74,7 +86,7 @@ export class Hud {
 
   dispose() {
     removeEventListener('pointerdown', this.onAnyPointer);
-    Input.touch.held = false; Input.touch.sx = Input.touch.sy = 0; Input.touch.btn = null;
+    Input.touch.held = false; Input.touch.sx = Input.touch.sy = 0; Input.touch.btn = null; Input.touch.hold = null; Input.touch.up = null;
     this.root.remove();
   }
 
@@ -112,6 +124,19 @@ export class Hud {
     this.sub.textContent = sub;
     this.sub.className = 'subcall' + (sub ? ' show' : '');
     this.callTimer = dur;
+  }
+
+  /** Barra de força enquanto o golpe é segurado (null esconde). */
+  charge(v: number | null, label = '') {
+    if (v === null) { if (this.chargeKey !== 'off') { this.chargeEl.classList.add('hidden'); this.chargeKey = 'off'; } return; }
+    const zone = v < 0.34 ? 'c-safe' : v < 0.8 ? 'c-strong' : 'c-max';
+    const text = `${label} · ${v < 0.34 ? 'SEGURA' : v < 0.8 ? 'FORTE' : 'MÁXIMA'}`;
+    (this.chargeEl.querySelector('.charge-fill') as HTMLElement).style.width = `${Math.round(v * 100)}%`;
+    const key = zone + text;
+    if (key === this.chargeKey) return;
+    this.chargeKey = key;
+    this.chargeEl.className = `charge ${zone}`;
+    (this.chargeEl.querySelector('span') as HTMLElement).textContent = text;
   }
 
   shotInfo(label: string, quality: string, speed: number, spinRpm: number, cls: string) {

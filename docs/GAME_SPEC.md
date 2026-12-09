@@ -69,6 +69,13 @@ O erro final vem de (constantes em `TUNE`):
 - Controle: multiplica o total por `1,25 − 0,55 × controle`
 - **contra-golpes:** cada golpe tem a bola certa e a errada. Cortar topspin pesado perto da mesa faz a bola subir (longe da mesa é aceitável). Bloquear corte cai na rede. Topspin em corte pesado exige timing e Efeito. Topspin em bola curta fica sem espaço (use o flick); flick em bola longa com corte é um topspin pior. Smash abaixo de 22 cm do tampo é arriscado.
 - **iniciativa:** atacar uma bola fácil (alta, lenta, sem pressão) dá mais velocidade e menos erro.
+- **força (segurar e soltar, só o humano):** o golpe carrega enquanto o botão fica apertado (`CHARGE_FULL` = 0,4 s de jogo, cerca de 0,55 s no ritmo Normal). A batida acontece ao soltar, e o timing é medido no momento em que o botão é solto. A CPU joga com força neutra (1×). Valores por força `p`:
+  - erro × `0,93 + p × (1,0 × max(0; 0,88 − timing) + 0,35 × (1 − fácil) − 0,06 × fácil)`
+  - velocidade × `0,8 + 0,55 p`
+  - spin × `0,85 + 0,4 p`
+  - pressão sobre quem recebe: `+ max(0; p − 0,35) × 0,55`
+
+  No simulador (nível Profissional, 700 pontos por linha), escolher a força conforme a bola dá 53% dos pontos, sempre o toque dá 52% e sempre a carga máxima dá 49%.
 - pressão: `pressão × 0,15`
 - dificuldade da CPU (`errMul`)
 
@@ -170,7 +177,7 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
 
 ## 8b. Tutorial, conquistas e desafio do dia
 
-- **Tutorial:** treino com a máquina em 4 etapas (devolver 3 bolas, 2 com timing BOM, 2 respostas a corte com topspin ou corte, 2 no alvo). A instrução muda conforme PC ou toque.
+- **Tutorial:** treino com a máquina em 5 etapas (devolver 3 bolas, 2 com timing BOM, 2 com carga MÁXIMA bem no tempo, 2 respostas a corte com topspin ou corte, 2 no alvo). A instrução muda conforme PC ou toque.
 - **Conquistas** (`src/game/achievements.ts`): 15, salvas em `mesa-de-ouro:conquistas`.
 - **Desafio do dia:** adversário, arena, dificuldade (Amador ou acima) e formato sorteados com a data como semente. Vale uma vitória por dia.
 

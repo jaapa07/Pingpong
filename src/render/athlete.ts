@@ -110,7 +110,7 @@ export class AthleteView {
   paddle = new THREE.Group();
   private tail: THREE.Object3D | null = null;
 
-  private swing: { key: string; p: number; dur: number; side: 1 | -1; locked: THREE.Vector3 | null; hit: boolean } | null = null;
+  private swing: { key: string; p: number; dur: number; side: 1 | -1; locked: THREE.Vector3 | null; hit: boolean; hold: boolean; wind: number } | null = null;
   private contactPt = FH_CONTACT.clone();
   private feet: Foot[] = [];
   private feetInit = false;
@@ -366,11 +366,25 @@ export class AthleteView {
   }
 
   /** Inicia a animação de golpe. side: 1 forehand, -1 backhand. */
-  startSwing(type: ShotType | 'saque', side: 1 | -1, dur = 0.34) {
+  /** hold: para no fim da preparação (braço atrás) até releaseSwing — é o "carregar" do golpe. */
+  startSwing(type: ShotType | 'saque', side: 1 | -1, dur = 0.34, hold = false) {
     let key = type === 'saque' ? 'saque' : `${side === 1 ? 'fh' : 'bh'}_${type}`;
     if (!SWINGS[key]) key = side === 1 ? 'fh_topspin' : 'bh_topspin';
-    this.swing = { key, p: 0, dur, side: type === 'saque' ? 1 : side, locked: null, hit: false };
+    this.swing = { key, p: 0, dur, side: type === 'saque' ? 1 : side, locked: null, hit: false, hold, wind: 0 };
     this.trailColor.setHex(type === 'smash' ? 0xffc400 : type === 'topspin' || type === 'flick' ? 0xff6a50 : type === 'corte' ? 0x58b8ff : 0xdddddd);
+  }
+
+  /** Desiste do golpe armado (o ponto acabou): o braço volta. */
+  cancelHold() { if (this.swing?.hold) this.swing = null; }
+
+  /** Quanto o braço vai para trás enquanto segura (0..1). */
+  setWind(v: number) { if (this.swing?.hold) this.swing.wind = v; }
+
+  /** Soltou o golpe: a raquete vai para a bola (se o lado mudou durante a carga, recomeça do lado certo). */
+  releaseSwing(type: ShotType, side: 1 | -1) {
+    const s = this.swing;
+    if (!s || !s.hold || s.side !== side) { const w = s?.wind ?? 0; this.startSwing(type, side); this.swing!.wind = w; return; }
+    s.hold = false;
   }
 
   /** O contato aconteceu agora: sincroniza a animação e trava a raquete na bola. */
@@ -454,6 +468,7 @@ export class AthleteView {
     let tilt = -0.15, side: number = 1;
     if (sw) {
       sw.p += dt / sw.dur;
+      if (sw.hold && sw.p > 0.37) sw.p = 0.37; // segurando: fica armado
       const def = SWINGS[sw.key];
       side = sw.side;
       const base = side === 1 ? FH_CONTACT : BH_CONTACT;
@@ -465,7 +480,8 @@ export class AthleteView {
         this.contactPt.lerp(base.clone().lerp(cl, k), Math.min(1, dt * 18));
       } else this.contactPt.lerp(base, Math.min(1, dt * 8));
       const C = this.contactPt;
-      const back = C.clone().add(new THREE.Vector3(...def.back));
+      const wk = 0.8 + 0.5 * sw.wind; // carga maior = braço mais atrás
+      const back = C.clone().add(new THREE.Vector3(def.back[0] * wk, def.back[1] * wk, def.back[2] * wk));
       const follow = C.clone().add(new THREE.Vector3(...def.follow));
       const p = sw.p;
       if (p < 0.38) { const e = ease(p / 0.38); handR.lerpVectors(READY_R, back, e); tilt = THREE.MathUtils.lerp(-0.15, def.tilt[0], e); twist = def.twist[0] * e; crouchX = def.crouch[0] * e; }

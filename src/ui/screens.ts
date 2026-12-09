@@ -677,7 +677,7 @@ export class Screens {
           <h3>No celular</h3>
           <table class="keys"><tbody>
             <tr><th>Mirar</th><td>Analógico à esquerda (no modo Manual, também move)</td></tr>
-            <tr><th>Golpes</th><td>Botões à direita: TOP, CORTE, SMASH e FLICK</td></tr>
+            <tr><th>Golpes</th><td>Botões à direita: TOP, CORTE, SMASH e FLICK. Segure para carregar a força e solte no anel</td></tr>
             <tr><th>Saque</th><td>TOP = rápido · CORTE = curto · SMASH = com efeito; toque de novo na faixa amarela</td></tr>
             <tr><th>Tela</th><td>Jogue com o celular na horizontal; o botão II pausa</td></tr>
           </tbody></table>
@@ -685,7 +685,9 @@ export class Screens {
         <section>
           <h3>Golpes</h3>
           <ul class="tips">
-            <li><b>Timing:</b> aperte quando o anel branco que encolhe encaixar no anel do ponto de contato (ele fica dourado). "PERFEITO" dá mais velocidade e precisão.</li>
+            <li><b>Segurar e soltar:</b> aperte o golpe e segure: a barra de força enche (SEGURA → FORTE → MÁXIMA) e o atleta arma o braço. A raquete bate quando você <b>solta</b>.</li>
+            <li><b>Timing:</b> solte quando o anel branco que encolhe encaixar no anel do ponto de contato (ele fica dourado). "PERFEITO" dá mais velocidade e precisão. Segurar até a bola chegar = batida atrasada.</li>
+            <li><b>Força:</b> um toque rápido é seguro, mas lento (o adversário ataca fácil). A carga máxima é rápida, com mais efeito, e aperta o adversário, mas erra mais em bola difícil ou fora do tempo. Carregue na bola alta e lenta; jogue seguro quando estiver sob pressão.</li>
             <li><b>Pressão:</b> bola rápida, com muito efeito ou que obriga a correr aumenta o erro de quem devolve. Abra o ângulo para forçar o erro.</li>
             <li><b>Topspin</b> é o ataque padrão: rápido e cai com o efeito. Rastro vermelho.</li>
             <li><b>Corte</b> é seguro contra backspin e saque curto. Rastro azul. Cortar uma bola com muito topspin faz ela subir.</li>

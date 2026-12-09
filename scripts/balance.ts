@@ -3,6 +3,7 @@
 //   npm run balance -- 0 vs      estratégias contra os 3 estilos (defensor, equilibrado, atacante)
 //   npm run balance -- 0 levels '[70,56,46,36]'   calibra o errMul de cada dificuldade para esses % de pontos
 //   npm run balance -- 0 calib  '[[errK,pressK,easyPace],...]'   tamanho do rali para ajustes globais
+//   npm run balance -- 0 power   efeito da força carregada (toque, meia carga, carga máxima)
 //   npm run balance -- 0 diag    velocidade da bola, esticada, golpes da IA
 declare const process: { argv: string[] }; // (sem @types/node: só precisamos dos argumentos)
 import { DIAG, gameWinProb, runSim, summary, type SimConfig } from './sim';
@@ -69,6 +70,9 @@ if (MODE === 'calib') {
     return s;
   };
   console.log(`Humano: atributos 60, ${N} pontos por linha. Adversária: ${opp.name} (${opp.style}).`);
+  if (MODE === 'power') {
+    for (const d of [DIFFICULTIES[2]]) for (const pw of [undefined, 0, 0.5, 1, -1]) { const s = row(`${d.name} · força ${pw === undefined ? 'neutra' : pw === -1 ? 'escolhida' : pw}`, { diff: d, strat: 'smart', power: pw }); console.log('   motivos', JSON.stringify(s.reasons)); }
+  } else {
   for (const sig of [45, 80]) for (const d of DIFFICULTIES) row(`${d.name} · σ ${sig} ms`, { diff: d, sigmaMs: sig });
   console.log('— estratégias (Profissional, σ 60 ms) —');
   for (const strat of ['mix', 'smart', 'topspin', 'corte', 'bloqueio', 'flick', 'smash'] as Strat[]) row(`só ${strat}`, { strat });
@@ -76,4 +80,5 @@ if (MODE === 'calib') {
   const s = row('detalhe (Profissional, mix)', {});
   console.log('motivos', JSON.stringify(s.reasons));
   console.log('erros do humano por golpe', JSON.stringify(s.shotErr), 'uso', JSON.stringify(s.shotUse));
+  }
 }

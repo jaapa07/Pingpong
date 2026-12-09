@@ -50,10 +50,14 @@ export function humanTiming(d: number, reflexo: number): TimingRead {
   return { timing, label, cls, ms: Math.round(off * 1000) };
 }
 
-/** Pressão sobre quem vai bater (0..1): bola rápida, com muito efeito, corrida até a bola e rali longo (cansaço e nervos a partir do 6º golpe). */
-export function pressureOf(ball: Ball, moved: number, shots: number): number {
+/** Pressão sobre quem vai bater (0..1): bola rápida, com muito efeito, corrida até a bola, rali longo (cansaço e nervos a partir do 6º golpe)
+ *  e golpe carregado do adversário (`inPower`: força 0..1 de quem bateu; só a carga acima de 0,35 pesa). */
+/** Quanto a carga máxima do adversário aumenta a pressão em quem recebe. */
+export const POWER_PRESS = 0.55;
+
+export function pressureOf(ball: Ball, moved: number, shots: number, inPower = 0): number {
   const sp = Math.hypot(ball.v.x, ball.v.y, ball.v.z);
-  return Math.min(1, Math.max(0, (sp - 7) / 8) * 0.45 + Math.min(1, moved / 1.1) * 0.55 + Math.min(1, Math.abs(topspinOf(ball)) / 400) * 0.3 + Math.min(0.45, Math.max(0, shots - 6) * 0.035));
+  return Math.min(1, Math.max(0, (sp - 7) / 8) * 0.45 + Math.min(1, moved / 1.1) * 0.55 + Math.min(1, Math.abs(topspinOf(ball)) / 400) * 0.3 + Math.min(0.45, Math.max(0, shots - 6) * 0.035) + Math.max(0, inPower - 0.35) * POWER_PRESS);
 }
 
 export { FH_OFFSET, BH_OFFSET };

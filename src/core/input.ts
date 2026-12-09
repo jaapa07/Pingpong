@@ -5,6 +5,8 @@ export interface PadSample {
   sx: number;            // direção na tela: -1 esquerda .. 1 direita
   sy: number;            // -1 baixo .. 1 cima
   pressed: ShotType | null; // botão apertado neste quadro
+  held: ShotType | null;    // golpe sendo segurado agora (carregando a força)
+  released: ShotType | null; // golpe solto neste quadro (é quando a raquete bate)
   anyPressed: boolean;
   mouse: { x: number; y: number; vx: number; vy: number } | null; // posição normalizada (-1..1) e velocidade
 }
@@ -92,12 +94,16 @@ const P2: Bind = {
 class InputManager {
   private down = new Set<string>();
   private hits = new Set<string>();
+  private ups = new Set<string>();
   private mouseBtn: ShotType | null = null;
+  private mouseHeld: ShotType | null = null;
+  private mouseUp: ShotType | null = null;
   mouseActive = false;
   private mouse = { x: 0, y: 0, vx: 0, vy: 0, lx: 0, ly: 0, t: 0 };
   /** held: o analógico de toque está sendo segurado agora (só então ele manda na direção). */
-  touch = { active: false, held: false, sx: 0, sy: 0, btn: null as ShotType | null };
+  touch = { active: false, held: false, sx: 0, sy: 0, btn: null as ShotType | null, hold: null as ShotType | null, up: null as ShotType | null };
   private padPrev: boolean[][] = [[], []];
+  private padUpPrev: boolean[][] = [[], []];
   onAnyKey: ((code: string) => void) | null = null;
   enabled = true;
 
@@ -108,8 +114,12 @@ class InputManager {
       this.down.add(e.code);
       this.onAnyKey?.(e.code);
     });
-    addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('keyup', (e) => { if (this.down.delete(e.code)) this.ups.add(e.code); });
+    addEventListener('blur', () => {
+      // perdeu o foco segurando: solta tudo (senão o golpe ficaria carregando para sempre)
+      this.down.forEach((c) => this.ups.add(c)); this.down.clear();
+      if (this.mouseHeld) { this.mouseUp = this.mouseHeld; this.mouseHeld = null; }
+    });
     el.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
       const r = el.getBoundingClientRect();
@@ -120,7 +130,12 @@ class InputManager {
     el.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') return;
       this.mouseActive = true;
-      this.mouseBtn = e.button === 2 ? 'corte' : e.button === 1 ? 'smash' : 'topspin';
+      this.mouseBtn = this.mouseHeld = e.button === 2 ? 'corte' : e.button === 1 ? 'smash' : 'topspin';
+    });
+    // solta em qualquer lugar da janela (o cursor pode sair do canvas enquanto segura)
+    addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'mouse' || !this.mouseHeld) return;
+      this.mouseUp = this.mouseHeld; this.mouseHeld = null;
     });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     // roda para cima = smash; para baixo = flick. Um gesto só por vez (trackpad manda dezenas de eventos de inércia).
@@ -129,7 +144,7 @@ class InputManager {
       const now = performance.now();
       const gap = now - wheelAt; wheelAt = now;
       if (gap < 350 || Math.abs(e.deltaY) < 4) return; // inércia ou toque leve no trackpad
-      this.mouseBtn = e.deltaY < 0 ? 'smash' : 'flick';
+      this.mouseBtn = this.mouseUp = e.deltaY < 0 ? 'smash' : 'flick'; // a roda é um toque: aperta e solta no mesmo quadro
     }, { passive: true });
   }
 
@@ -149,8 +164,17 @@ class InputManager {
     if (h(b.topspin)) return 'topspin';
     return null;
   }
+  private keyHeld(b: Bind): ShotType | null {
+    const k = (a: string[]) => a.some((c) => this.down.has(c));
+    return k(b.smash) ? 'smash' : k(b.corte) ? 'corte' : k(b.flick) ? 'flick' : k(b.topspin) ? 'topspin' : null;
+  }
+  private keyReleased(b: Bind): ShotType | null {
+    // só conta como soltar se nenhuma outra tecla da mesma ação continua apertada
+    const r = (a: string[]) => a.some((c) => this.ups.has(c)) && !a.some((c) => this.down.has(c));
+    return r(b.smash) ? 'smash' : r(b.corte) ? 'corte' : r(b.flick) ? 'flick' : r(b.topspin) ? 'topspin' : null;
+  }
 
-  private pad(i: number): { sx: number; sy: number; shot: ShotType | null } | null {
+  private pad(i: number): { sx: number; sy: number; shot: ShotType | null; held: ShotType | null; up: ShotType | null } | null {
     const gp = navigator.getGamepads?.()[i];
     if (!gp) return null;
     const ax = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
@@ -164,7 +188,13 @@ class InputManager {
     if (edge(1)) shot = 'corte';
     if (edge(2) || edge(3)) shot = 'smash';
     if (edge(5) || edge(4)) shot = 'flick';
-    return { sx, sy, shot };
+    const of = (n: number): ShotType => (n === 0 ? 'topspin' : n === 1 ? 'corte' : n <= 3 ? 'smash' : 'flick');
+    const btns = [0, 1, 2, 3, 4, 5];
+    const heldN = btns.find((n) => b(n));
+    const prevUp = this.padUpPrev[i];
+    let up: ShotType | null = null;
+    for (const n of btns) { const now = b(n); if (prevUp[n] && !now) up = of(n); prevUp[n] = now; }
+    return { sx, sy, shot, held: heldN === undefined ? null : of(heldN), up };
   }
 
   /** Amostra para um jogador. slot 0 em partida solo usa todos os métodos; em 2P cada um tem seu perfil. */
@@ -173,6 +203,8 @@ class InputManager {
     const { sx: kx, sy: ky } = this.keyAxis(bind);
     let sx = kx, sy = ky;
     let pressed = this.keyShot(bind);
+    let held = this.keyHeld(bind);
+    let released = this.keyReleased(bind);
     const gp = this.pad(twoPlayers ? slot : 0);
     // o último aparelho usado manda: teclado ou controle desligam a mira pelo mouse
     if (kx !== 0 || ky !== 0 || (gp && (gp.sx !== 0 || gp.sy !== 0))) this.mouseActive = false;
@@ -180,6 +212,8 @@ class InputManager {
       if (Math.abs(gp.sx) > Math.abs(sx)) sx = gp.sx;
       if (Math.abs(gp.sy) > Math.abs(sy)) sy = gp.sy;
       pressed = pressed ?? gp.shot;
+      held = held ?? gp.held;
+      released = released ?? gp.up;
     }
     let mouse: PadSample['mouse'] = null;
     if (slot === 0) {
@@ -187,6 +221,8 @@ class InputManager {
         sx = this.touch.sx; sy = this.touch.sy;
       }
       if (this.touch.btn) { pressed = pressed ?? this.touch.btn; this.touch.btn = null; }
+      held = held ?? this.touch.hold;
+      if (this.touch.up) { released = released ?? this.touch.up; this.touch.up = null; }
       if (!twoPlayers && this.mouseActive) {
         const m = this.mouse;
         const k = dt > 0 ? 1 / dt : 0;
@@ -195,16 +231,18 @@ class InputManager {
         m.lx = m.x; m.ly = m.y;
         mouse = { x: m.x, y: m.y, vx: m.vx, vy: m.vy };
         if (this.mouseBtn) { pressed = pressed ?? this.mouseBtn; this.mouseBtn = null; }
+        held = held ?? this.mouseHeld;
+        if (this.mouseUp) { released = released ?? this.mouseUp; this.mouseUp = null; }
       }
     }
-    return { sx, sy, pressed, anyPressed: pressed !== null, mouse };
+    return { sx, sy, pressed, held, released, anyPressed: pressed !== null, mouse };
   }
 
   /** Limpa os toques de tecla do quadro (chamar no fim do update). */
-  endFrame() { this.hits.clear(); this.mouseBtn = null; }
+  endFrame() { this.hits.clear(); this.ups.clear(); this.mouseBtn = null; this.mouseUp = null; }
   clearAll() {
-    this.hits.clear(); this.mouseBtn = null;
-    this.touch.btn = null; this.touch.held = false; this.touch.sx = this.touch.sy = 0;
+    this.hits.clear(); this.ups.clear(); this.mouseBtn = null; this.mouseUp = null; this.mouseHeld = null;
+    this.touch.btn = null; this.touch.hold = null; this.touch.up = null; this.touch.held = false; this.touch.sx = this.touch.sy = 0;
   }
 }
 
