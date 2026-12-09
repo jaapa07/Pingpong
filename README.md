@@ -2,7 +2,7 @@
 
 Jogo de tênis de mesa (ping pong) em 3D, feito com **Three.js + TypeScript + Vite**, no mesmo padrão do *Grand Slam Arcade*: física de verdade, regras oficiais, CPU com estilos de jogo, carreira com ranking mundial, replays e interface 100% HTML/CSS.
 
-**Jogar online:** https://jaapa07.github.io/pingpong/ (o GitHub Pages publica a cada push no `main`).
+**Jogar online:** [jaapa07.github.io/Pingpong](https://jaapa07.github.io/Pingpong/) (o GitHub Pages publica a cada push no `main`).
 
 ## PC e celular
 
