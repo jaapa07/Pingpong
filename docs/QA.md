@@ -89,6 +89,19 @@ Depois do teste de ponta, o jogo passou por seis frentes, cada uma retestada:
 
 O rali médio caiu de 11–22 para 6–9 golpes. Antes, só topspin vencia tudo; agora a estratégia que escolhe o golpe certo para a bola é a melhor, e mirar sempre no centro é seguro mas não dominante. No navegador, um robô com atributos 72 e timing preciso fez 88% dos pontos no Iniciante e 58% na Lenda (rali máximo 34).
 
+## Troca de teclas (rodada 3)
+
+| Verificação | Resultado |
+|---|---|
+| Trocar Topspin para U | ok, botão e aviso mostram "U" |
+| Usar uma tecla já ocupada (U em Corte) | ok, as ações trocam (Topspin fica com K) |
+| Tecla reservada (P) | recusada, com aviso |
+| Esc durante a captura | cancela sem mudar nada e sem sair da tela |
+| Recarregar a página | mapa salvo e reaplicado |
+| Ajuda, dica de saque e tutorial | mostram as teclas escolhidas |
+| Sacar com a tecla nova na partida | ok (J remapeado para corte lança o saque curto) |
+| Save com tecla repetida, reservada ou inválida | volta ao padrão (teste automático) |
+
 ## Pendências conhecidas, não bloqueantes
 
 - **"TROCA DE LADO":** no game decisivo a chamada aparece, mas os atletas não trocam fisicamente de lado. É só visual e não afeta as regras.
@@ -99,7 +112,7 @@ O rali médio caiu de 11–22 para 6–9 golpes. Antes, só topspin vencia tudo;
 
 ```bash
 npm run build && npx vite preview --port 5198
-npm test        # regras, física, equilíbrio e carreira
+npm test        # regras, física, equilíbrio, carreira e teclas
 npm run balance # simulador de equilíbrio (modos: vs, levels, calib, diag)
 npm run typecheck
 ```

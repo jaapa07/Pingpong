@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { disposeTree } from '../render/dispose';
 import { Audio } from '../core/audio';
-import { Input, type PadSample } from '../core/input';
+import { Input, soloKeyLabel, soloShotKeys, type PadSample } from '../core/input';
 import { isTouch, vibrate } from '../core/platform';
 import type { Options } from '../core/save';
 import { clampAttr, type Arena, type Athlete, type Attrs, type Difficulty } from '../data/content';
@@ -26,13 +26,13 @@ export interface MatchSetup { mode: MatchMode; players: [PlayerSetup, PlayerSetu
 interface LessonStep { title: string; text: (touch: boolean) => string; need: number; top: number; pace: number; ok: (h: { type: ShotType; timing: number; inTarget: boolean }) => boolean }
 const LESSON: LessonStep[] = [
   { title: 'Devolva a bola', need: 3, top: 180, pace: 6.5, ok: () => true,
-    text: (t) => `O atleta corre sozinho. ${t ? 'Toque em TOP' : 'Clique ou aperte J/Espaço'} quando a bola chegar perto e devolva para o outro lado.` },
+    text: (t) => `O atleta corre sozinho. ${t ? 'Toque em TOP' : `Clique ou aperte ${soloKeyLabel('topspin')}/Espaço`} quando a bola chegar perto e devolva para o outro lado.` },
   { title: 'Acerte o tempo', need: 2, top: 180, pace: 7, ok: (h) => h.timing > 0.6,
     text: () => 'Bata quando o anel em volta da bola fechar: o tempo BOM ou PERFEITO deixa a bola mais firme.' },
   { title: 'Bola cortada pede topspin', need: 2, top: -200, pace: 5.5, ok: (h) => h.type === 'topspin' || h.type === 'corte',
-    text: (t) => `O rastro azul é corte (backspin). Responda com topspin bem no tempo ou com corte (${t ? 'botão CORTE' : 'clique direito ou K'}).` },
+    text: (t) => `O rastro azul é corte (backspin). Responda com topspin bem no tempo ou com corte (${t ? 'botão CORTE' : `clique direito ou ${soloKeyLabel('corte')}`}).` },
   { title: 'Mire no alvo amarelo', need: 2, top: 200, pace: 6.5, ok: (h) => h.inTarget,
-    text: (t) => t ? 'Segure o analógico para a direção do alvo antes de bater.' : 'Aponte o mouse (ou segure as setas) para onde quer jogar. O alvo azul mostra a sua mira.' },
+    text: (t) => t ? 'Segure o analógico para a direção do alvo antes de bater.' : 'Aponte o mouse (ou segure as teclas de direção) para onde quer jogar. O alvo azul mostra a sua mira.' },
 ];
 const LESSON_KEY = 'mesa-de-ouro:tutorial';
 export const lessonDone = () => { try { return localStorage.getItem(LESSON_KEY) === '1'; } catch { return false; } };
@@ -292,7 +292,7 @@ export class Match {
   }
 
   private anyPress() {
-    return Input.any('Space', 'Enter', 'KeyJ', 'KeyK', 'KeyL', 'KeyF') || !!this.comps.find((c) => c.input?.anyPressed);
+    return Input.any('Space', 'Enter', 'KeyF', ...soloShotKeys()) || !!this.comps.find((c) => c.input?.anyPressed);
   }
 
   private handlePresses() {
@@ -362,7 +362,7 @@ export class Match {
     if (mp !== -1) { this.hud.callout('MATCH POINT', 'big', 1.6, this.comps[mp].name); Audio.play('ump_match_point'); this.venue.crowd?.cheer(0.4); }
     else if (gp !== -1) { this.hud.callout('GAME POINT', 'big', 1.4, this.comps[gp].name); Audio.play('ump_game_point'); }
     else if (this.score.isDeuce()) this.hud.callout('IGUAL', 'info', 1.2, 'Saque alternado a cada ponto');
-    if (srv.setup.human) this.hud.setHint(this.twoPlayers ? `${srv.name}: escolha o saque (topspin = rápido, corte = curto, smash = com efeito)` : (this.hud.touchOn ? 'Saque: TOP = rápido · CORTE = curto · SMASH = com efeito' : 'Saque: J/clique = rápido · K/botão direito = curto · L = com efeito'));
+    if (srv.setup.human) this.hud.setHint(this.twoPlayers ? `${srv.name}: escolha o saque (topspin = rápido, corte = curto, smash = com efeito)` : (this.hud.touchOn ? 'Saque: TOP = rápido · CORTE = curto · SMASH = com efeito' : `Saque: ${soloKeyLabel('topspin')}/clique = rápido · ${soloKeyLabel('corte')}/botão direito = curto · ${soloKeyLabel('smash')} = com efeito`));
     else this.hud.setHint('');
   }
 

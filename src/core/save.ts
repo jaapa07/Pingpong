@@ -1,5 +1,6 @@
 // Salvamento em localStorage (opções e carreira). Funciona mesmo se o armazenamento estiver bloqueado.
 import { isMobile } from './platform';
+import { DEFAULT_KEYS, sanitizeKeys, type KeyAction } from './input';
 
 export interface Options {
   music: number;
@@ -15,6 +16,7 @@ export interface Options {
   shake: boolean;
   difficulty: string;
   textSize: 'normal' | 'grande';
+  keys: Record<KeyAction, string>; // teclas do jogo solo, trocáveis em Opções > Controles
 }
 
 /** Quem pediu menos movimento ao sistema começa sem tremor nem câmera lenta. */
@@ -23,6 +25,7 @@ const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-r
 export const DEFAULT_OPTIONS: Options = {
   music: 0.45, sfx: 0.9, crowd: 0.6, voice: 0.9,
   quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: !reducedMotion, difficulty: 'amador', textSize: 'normal',
+  keys: { ...DEFAULT_KEYS },
 };
 
 const KEY_OPT = 'mesa-de-ouro:opcoes';
@@ -48,8 +51,10 @@ export function sanitizeOptions(raw: unknown): Options {
     } else if (typeof v === 'string') {
       const allowed = ENUMS[k as keyof Options];
       if (!allowed || allowed.includes(v)) o[k] = v;
-    } else o[k] = v;
+    } else if (k === 'keys') o[k] = sanitizeKeys(v);
+    else o[k] = v;
   }
+  o.keys = sanitizeKeys(o.keys);
   return o as unknown as Options;
 }
 

@@ -10,11 +10,76 @@ export interface PadSample {
 }
 
 type Bind = { up: string[]; down: string[]; left: string[]; right: string[]; topspin: string[]; corte: string[]; smash: string[]; flick: string[] };
-
-const SOLO: Bind = {
-  up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  topspin: ['KeyJ', 'Space'], corte: ['KeyK'], smash: ['KeyL'], flick: ['KeyI'],
+export type KeyAction = keyof Bind;
+export const KEY_ACTIONS: { id: KeyAction; label: string }[] = [
+  { id: 'topspin', label: 'Topspin' }, { id: 'corte', label: 'Corte' }, { id: 'smash', label: 'Smash' }, { id: 'flick', label: 'Flick' },
+  { id: 'up', label: 'Mira fundo / cima' }, { id: 'down', label: 'Mira curta / baixo' }, { id: 'left', label: 'Esquerda' }, { id: 'right', label: 'Direita' },
+];
+/** Tecla principal de cada ação no jogo solo (a que o jogador pode trocar). */
+export const DEFAULT_KEYS: Record<KeyAction, string> = {
+  up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', topspin: 'KeyJ', corte: 'KeyK', smash: 'KeyL', flick: 'KeyI',
 };
+/** Teclas extras fixas (setas e Espaço) que continuam valendo, a não ser que o jogador as use em outra ação. */
+const EXTRA_KEYS: Partial<Record<KeyAction, string>> = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', topspin: 'Space' };
+/** Teclas reservadas: pausa, menus e sistema. */
+export const RESERVED_KEYS = ['Escape', 'KeyP', 'Enter', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight'];
+const CODE_RE = /^[A-Za-z0-9]{1,24}$/;
+
+/** Devolve um mapa completo e válido (sem teclas reservadas nem repetidas). */
+export function sanitizeKeys(raw: unknown): Record<KeyAction, string> {
+  const out = { ...DEFAULT_KEYS };
+  if (!raw || typeof raw !== 'object') return out;
+  const used = new Set<string>();
+  for (const { id } of KEY_ACTIONS) {
+    const v = (raw as Record<string, unknown>)[id];
+    if (typeof v === 'string' && CODE_RE.test(v) && !RESERVED_KEYS.includes(v) && !used.has(v)) out[id] = v;
+    used.add(out[id]);
+  }
+  // um valor inválido que voltou ao padrão pode colidir com outra ação: nesse caso, todo o mapa volta ao padrão
+  const all = Object.values(out);
+  return new Set(all).size === all.length ? out : { ...DEFAULT_KEYS };
+}
+
+/** Atribui uma tecla a uma ação; se outra ação já usava essa tecla, as duas trocam. */
+export function assignKey(map: Record<KeyAction, string>, action: KeyAction, code: string): Record<KeyAction, string> {
+  const next = { ...map };
+  const other = KEY_ACTIONS.find((a) => a.id !== action && next[a.id] === code);
+  if (other) next[other.id] = next[action];
+  next[action] = code;
+  return next;
+}
+
+/** Nome curto e legível de uma tecla (KeyJ → J, ArrowUp → ↑, Space → Espaço). */
+export function keyLabel(code: string): string {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^Numpad\d$/.test(code)) return 'Num ' + code.slice(6);
+  const names: Record<string, string> = {
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espaço', ShiftLeft: 'Shift', ShiftRight: 'Shift dir.',
+    ControlLeft: 'Ctrl', ControlRight: 'Ctrl dir.', AltLeft: 'Alt', AltRight: 'Alt Gr', Comma: ',', Period: '.', Slash: '/', Semicolon: 'Ç',
+    Backspace: '⌫', CapsLock: 'Caps', Minus: '-', Equal: '=', BracketLeft: '´', BracketRight: '[', Backslash: ']', Quote: '~', IntlBackslash: '\\',
+  };
+  return names[code] ?? code;
+}
+
+function buildSolo(keys: Record<KeyAction, string>): Bind {
+  const used = new Set(Object.values(keys));
+  const b = {} as Bind;
+  for (const { id } of KEY_ACTIONS) {
+    const extra = EXTRA_KEYS[id];
+    b[id] = extra && !used.has(extra) ? [keys[id], extra] : [keys[id]];
+  }
+  return b;
+}
+
+let SOLO: Bind = buildSolo(DEFAULT_KEYS);
+let soloKeys = { ...DEFAULT_KEYS };
+/** Aplica o mapa do jogador ao perfil solo. */
+export function setSoloKeys(keys: Record<KeyAction, string>) { soloKeys = sanitizeKeys(keys); SOLO = buildSolo(soloKeys); }
+/** Rótulo da tecla de uma ação no perfil solo (para dicas na tela). */
+export function soloKeyLabel(a: KeyAction) { return keyLabel(soloKeys[a]); }
+/** Todas as teclas de golpe do perfil solo (para "aperte qualquer golpe"). */
+export function soloShotKeys() { return [...SOLO.topspin, ...SOLO.corte, ...SOLO.smash, ...SOLO.flick]; }
 const P1: Bind = {
   up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
   topspin: ['KeyF'], corte: ['KeyG'], smash: ['KeyH'], flick: ['KeyT'],

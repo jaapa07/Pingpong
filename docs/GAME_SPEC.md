@@ -191,4 +191,3 @@ Na carreira o bônus é 0: a força vem só dos atributos do adversário. A difi
 - Online (WebRTC) e ranking entre amigos
 - Duplas
 - Atletas com modelos e animações capturadas
-- Remapear controles

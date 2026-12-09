@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import './ui/style.css';
 import { Audio } from './core/audio';
-import { Input } from './core/input';
+import { Input, setSoloKeys } from './core/input';
 import { loadOptions } from './core/save';
 import { enterGameMode, hardenTouch, isMobile, isPortrait, isTouch, registerServiceWorker } from './core/platform';
 import { ARENAS, type Arena } from './data/content';
@@ -100,6 +100,7 @@ function applyOptions() {
   Audio.setVolume('crowd', opts.crowd);
   Audio.setVolume('voice', opts.voice);
   rig.shakeOn = opts.shake;
+  setSoloKeys(opts.keys);
   document.body.classList.toggle('big-text', opts.textSize === 'grande');
   if (match && match.state !== 'intro' && match.setup.mode !== 'dois') rig.mode = opts.camera;
   if (maxRatio() !== pixelRatio) applyQuality();

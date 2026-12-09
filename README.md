@@ -50,7 +50,9 @@ Outros comandos: `npm test` (regras e física), `npm run typecheck`, `npm run bu
 | Saque | golpe escolhe o tipo e lança a bola, aperte de novo na faixa amarela | igual | igual | igual |
 | Pausa | Esc ou P | botão II | Start | botão II |
 
-No modo 2 jogadores: **J1** usa W A S D com F (topspin), G (corte), H (smash) e T (flick). **J2** usa as setas com M ou 1 (topspin), vírgula ou 2 (corte), ponto ou 3 (smash) e barra ou 5 (flick).
+As teclas do jogo solo podem ser trocadas em **Opções → Teclado → Trocar teclas**: clique na ação e aperte a tecla nova (se ela já era de outra ação, as duas trocam; Esc, P, Enter e Tab são reservadas). As setas e o Espaço continuam valendo enquanto não forem usados em outra ação.
+
+No modo 2 jogadores (teclas fixas): **J1** usa W A S D com F (topspin), G (corte), H (smash) e T (flick). **J2** usa as setas com M ou 1 (topspin), vírgula ou 2 (corte), ponto ou 3 (smash) e barra ou 5 (flick).
 
 **Movimento automático (padrão):** o atleta corre sozinho até a bola depois de um tempo de reação, e você só cuida do golpe, da mira e do timing. Em **Opções → Movimento → Manual** você também controla o deslocamento.
 

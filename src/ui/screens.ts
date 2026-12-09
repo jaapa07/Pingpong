@@ -1,6 +1,7 @@
 // Telas (DOM): título, menu, configuração das partidas, carreira, opções, pausa, resultado, ajuda e créditos.
 import { Audio } from '../core/audio';
 import { saveOptions, type Options } from '../core/save';
+import { assignKey, DEFAULT_KEYS, KEY_ACTIONS, keyLabel, RESERVED_KEYS, soloKeyLabel, type KeyAction } from '../core/input';
 import { canFullscreen, install, installMode, isFullscreen, isMobile, isTouch, onInstallChange, toggleFullscreen } from '../core/platform';
 import {
   ARENAS, ATTR_LABEL, COUNTRIES, DIFFICULTIES, HAIR_COLORS, overall, RIVALS, SHIRT_COLORS, SKIN_COLORS, STYLE_LABEL, TOURNAMENTS,
@@ -600,6 +601,7 @@ export class Screens {
           <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mira e timing'], [false, 'Sem marcadores']])}
           ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
           ${seg('shake', o.shake, [[true, 'Tremor e pausa no impacto'], [false, 'Sem efeitos de movimento']])}
+          ${isTouch && isMobile ? '' : `<h3>Teclado</h3><div class="seg"><button data-keys>Trocar teclas (${KEY_ACTIONS.slice(0, 4).map((a) => keyLabel(o.keys[a.id])).join(' ')})</button></div>`}
           <h3>Texto</h3>${seg('textSize', o.textSize, [['normal', 'Normal'], ['grande', 'Grande']])}
           ${canFullscreen() ? `<h3>Tela</h3><div class="seg"><button data-fs>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</button></div>` : ''}
         </section>
@@ -616,6 +618,44 @@ export class Screens {
       saveOptions(o); this.app.applyOptions(); this.options();
     });
     this.on('[data-fs]', () => void toggleFullscreen().then(() => setTimeout(() => this.options(), 150)));
+    this.on('[data-keys]', () => this.push(() => this.controls()));
+  }
+
+  /** Troca de teclas do jogo solo: clique na ação e aperte a tecla nova. Esc cancela. */
+  controls(msg = '') {
+    const o = this.app.opts;
+    const changed = KEY_ACTIONS.some((a) => o.keys[a.id] !== DEFAULT_KEYS[a.id]);
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Teclas</h2></header>
+      <p class="small">Clique numa ação e aperte a tecla nova. Se a tecla já era de outra ação, as duas trocam. Esc cancela.</p>
+      <table class="keys remap"><tbody>
+        ${KEY_ACTIONS.map((a) => `<tr><th>${a.label}</th><td><button class="mini" data-act="${a.id}">${keyLabel(o.keys[a.id])}</button>${a.id === 'topspin' && !Object.values(o.keys).includes('Space') ? ' <small>+ Espaço</small>' : ''}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="small" data-msg aria-live="polite">${msg}</p>
+      <div class="row"><button ${changed ? '' : 'disabled'} data-reset>Restaurar padrão</button><button class="primary" data-back>Pronto</button></div>
+      <p class="small"><small>Valem no jogo solo. As setas continuam mirando enquanto não forem usadas em outra ação. No modo 2 jogadores as teclas são fixas (aparecem na tela 2 jogadores).</small></p>`);
+    this.on('[data-back]', () => this.back());
+    this.on('[data-reset]', () => { o.keys = { ...DEFAULT_KEYS }; saveOptions(o); this.app.applyOptions(); this.controls('Teclas padrão restauradas.'); });
+    this.on('[data-act]', (btn) => {
+      const action = btn.dataset.act as KeyAction;
+      const label = KEY_ACTIONS.find((a) => a.id === action)!.label;
+      this.root.querySelectorAll('[data-act]').forEach((b) => b.classList.remove('wait'));
+      btn.classList.add('wait'); btn.textContent = 'Aperte…';
+      const onKey = (e: KeyboardEvent) => {
+        removeEventListener('keydown', onKey, true);
+        if (!btn.isConnected || !btn.classList.contains('wait')) return; // saiu da tela ou escolheu outra ação
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.code === 'Escape') { this.controls(); return; }
+        if (RESERVED_KEYS.includes(e.code) || !e.code) { this.controls(`${keyLabel(e.code) || 'Essa tecla'} é reservada (pausa, menus ou sistema). Escolha outra.`); return; }
+        const before = o.keys;
+        const swapped = KEY_ACTIONS.find((a) => a.id !== action && before[a.id] === e.code);
+        o.keys = assignKey(before, action, e.code);
+        saveOptions(o); this.app.applyOptions();
+        this.controls(`${label}: ${keyLabel(e.code)}.` + (swapped ? ` ${swapped.label} ficou com ${keyLabel(o.keys[swapped.id])}.` : ''));
+        this.root.querySelector<HTMLElement>(`[data-act="${action}"]`)?.focus();
+      };
+      addEventListener('keydown', onKey, true);
+    });
   }
 
   help() {
@@ -625,11 +665,11 @@ export class Screens {
         <section>
           <h3>Controles</h3>
           <table class="keys"><tbody>
-            <tr><th>Movimento</th><td><b>Automático</b> (padrão): o atleta corre sozinho até a bola. No modo <b>Manual</b> (Opções) você move com mouse, W A S D / setas, analógico ou toque.</td></tr>
-            <tr><th>Topspin</th><td>Clique esquerdo · J · Espaço · botão A</td></tr>
-            <tr><th>Corte (backspin)</th><td>Clique direito · K · botão B</td></tr>
-            <tr><th>Smash</th><td>Roda do mouse para cima · L · botão X/Y</td></tr>
-            <tr><th>Flick</th><td>Roda do mouse para baixo · I · botão LB/RB</td></tr>
+            <tr><th>Movimento</th><td><b>Automático</b> (padrão): o atleta corre sozinho até a bola. No modo <b>Manual</b> (Opções) você move com mouse, ${['up','left','down','right'].map((a) => soloKeyLabel(a as KeyAction)).join(' ')} / setas, analógico ou toque. As teclas podem ser trocadas em Opções.</td></tr>
+            <tr><th>Topspin</th><td>Clique esquerdo · ${soloKeyLabel('topspin')} · Espaço · botão A</td></tr>
+            <tr><th>Corte (backspin)</th><td>Clique direito · ${soloKeyLabel('corte')} · botão B</td></tr>
+            <tr><th>Smash</th><td>Roda do mouse para cima · ${soloKeyLabel('smash')} · botão X/Y</td></tr>
+            <tr><th>Flick</th><td>Roda do mouse para baixo · ${soloKeyLabel('flick')} · botão LB/RB</td></tr>
             <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: aponte para onde quer jogar. O alvo azul na mesa mostra a mira.</td></tr>
             <tr><th>Saque</th><td>Golpe escolhe o tipo e lança a bola · aperte de novo na faixa amarela</td></tr>
             <tr><th>Pausa</th><td>Esc · P · botão Start</td></tr>
