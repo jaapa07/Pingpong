@@ -29,10 +29,13 @@ Outros comandos: `npm test` (regras e física), `npm run typecheck`, `npm run bu
 
 | Modo | O que é |
 |---|---|
-| **Carreira** | Crie seu atleta (nome, país, estilo, visual e atributos) e suba do nº 64 ao nº 1 do mundo. Seis torneios por temporada, com chave, rodadas, pontos de ranking, XP, prêmios e títulos. O ranking libera os eventos maiores. O XP melhora os atributos. Tudo fica salvo no navegador. |
+| **Carreira** | Crie seu atleta (nome, país, estilo, visual, atributos e dificuldade, que fica fixa) e suba do nº 64 ao nº 1 do mundo. Seis torneios, cada um até 3 vezes por temporada, com chave, pontos de ranking, XP, prêmios e títulos. Os rivais também pontuam e evoluem. O XP melhora os atributos e os prêmios compram equipamento na **Loja**. O **Histórico** mostra suas estatísticas. Tudo fica salvo no navegador. |
 | **Partida rápida** | Você contra um dos 8 rivais. Escolha a arena, o formato (1 game ou melhor de 3, 5 ou 7) e a dificuldade (Iniciante, Amador, Profissional, Lenda). |
 | **2 jogadores** | Duas pessoas no mesmo teclado, ou com dois controles, com câmera lateral. |
 | **Treino** | Uma máquina lança bolas com efeitos variados. Acerte o alvo amarelo em 60 segundos, com combo e recorde. |
+| **Tutorial** | 4 etapas curtas na máquina de bolas: devolver, acertar o tempo, responder ao corte e mirar. Aparece em destaque para quem ainda não fez. |
+| **Desafio do dia** | Um adversário, arena e dificuldade diferentes a cada dia (iguais para todo mundo na mesma data). |
+| **Conquistas** | 15 conquistas (ace, rali de 20, virada, vencer a Lenda, nº 1 do mundo...) com aviso na tela. |
 
 ## Controles
 
@@ -68,7 +71,9 @@ No modo 2 jogadores: **J1** usa W A S D com F (topspin), G (corte), H (smash) e 
 - **Apresentação:** Bola com faixa e marcas que mostram o giro do spin. A rede balança quando a bola bate. Rastro da bola com a cor do spin (vermelho para topspin, azul para backspin, dourado para smash), faíscas no impacto, anéis no quique e marcador de onde a bola vai quicar (assistência). Tem replay em câmera lenta com ângulo de TV nos melhores pontos, close no vencedor e confete na vitória.
 - **HUD:** placar com games e indicador de saque, chamadas (GAME POINT, MATCH POINT, IGUAL, LET, FITA, TROCA DE LADO), velocidade em km/h, spin em rpm, medidor de saque e contador de rali. O ponto novo pula no placar.
 - **Áudio:** batida na raquete pela intensidade, "toc" da mesa sintetizado, rede, torcida que reage ao tamanho do rali, aplausos, locução, música e jingles.
-- **Opções:** volumes, ritmo do jogo (Lento, Normal, Rápido, Real), dificuldade padrão, câmera (Atrás, Alta, Dinâmica), gráficos, movimento (Automático ou Manual), ajudas (mira e timing), replays e tremor de tela. Fica tudo salvo.
+- **Feedback:** depois de cada erro seu, uma linha diz o porquê (atrasado 60 ms, topspin em corte pesado, smash em bola baixa...). Uma etiqueta no alto mostra o golpe e o efeito que vem do adversário, em texto e cor.
+- **Opções:** volumes, ritmo do jogo (Lento, Normal, Rápido, Real), dificuldade padrão, câmera (Atrás, Alta, Dinâmica), gráficos, movimento (Automático ou Manual), ajudas (mira e timing), replays, efeitos de movimento (tremor e pausa no impacto, desligados sozinhos se o sistema pede menos movimento) e texto grande. Fica tudo salvo.
+- **Robustez:** aviso com botão de recarregar se o navegador derrubar os gráficos (WebGL) ou houver erro inesperado. A música só baixa quando vai tocar.
 - **Celular e app:** controles de toque automáticos (analógico e 4 botões, com vibração), layout para tela deitada e em pé, tela cheia, trava na horizontal, gráficos leves por padrão e resolução que cai sozinha se o FPS ficar baixo. É um PWA instalável no Android, iPhone e PC, com service worker para jogar offline.
 
 ## Controle (gamepad) e pausa
@@ -88,11 +93,12 @@ O relatório do teste em PC e celular está em [docs/QA.md](docs/QA.md).
 src/
   core/    áudio (Web Audio), entrada (teclado, mouse, toque, gamepad), salvamento, plataforma (celular, tela cheia, instalação)
   data/    rivais, arenas, torneios, dificuldades
-  game/    physics, rules (placar + árbitro), shots, ai, match, career
+  game/    physics, rules (placar + árbitro), rally (zona, timing, pressão), shots, ai, match, career, achievements
   render/  atleta 3D procedural, câmera, efeitos, texturas em canvas
   world/   arena e torcida instanciada
   ui/      telas, HUD, CSS e fontes
-tests/     regras e física (vitest)
+tests/     regras, física, equilíbrio e carreira (vitest)
+scripts/   simulador de equilíbrio (npm run balance)
 docs/      GAME_SPEC.md: design do jogo
 ```
 

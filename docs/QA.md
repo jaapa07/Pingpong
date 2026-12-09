@@ -65,7 +65,29 @@ Este relatório cobre a rodada de melhoria completa do jogo e das animações. O
 | iPhone 14 Pro Max deitado | ok | — | — | — | nenhum |
 | iPad deitado | ok | ok (botões 60 e 78 px) | ok | ok | nenhum |
 
-**Desempenho:** de 240 a 290 draw calls e cerca de 22 a 25 mil triângulos por quadro, contando a passada de sombra. Isso está dentro do orçamento de um celular intermediário. A resolução cai sozinha (até 0,75×) se o FPS ficar baixo.
+**Desempenho:** de 240 a 290 draw calls e cerca de 22 a 25 mil triângulos por quadro, contando a passada de sombra. Isso está dentro do orçamento de um celular intermediário. A resolução cai sozinha (até 0,75×) se o FPS ficar baixo e volta a subir quando sobra folga.
+
+## Segunda rodada: teste de ponta e melhorias
+
+Depois do teste de ponta, o jogo passou por seis frentes, cada uma retestada:
+
+| Frente | O que mudou | Como foi verificado |
+|---|---|---|
+| Bugs | 8 bugs confirmados corrigidos (Enter no título, ace, roda do mouse, save inválido, seeding etc.) | scripts Playwright por bug |
+| Equilíbrio | contra-golpes, iniciativa, pressão, IA que lê mal o spin e aprende; curva calibrada | simulador (`npm run balance`) e robô no navegador |
+| Feedback | motivo do erro, etiqueta do golpe adversário, sons por golpe | capturas em PC e celular |
+| Carreira | dificuldade fixa, limite de inscrições, CPU que evolui, loja, estatísticas, save v2 | `tests/career.test.ts`, simulação de 8 temporadas, navegador |
+| Técnico | menos alocação por quadro, música sob demanda, texto grande, reduzir movimento, falha de WebGL | navegador, sem erros de console |
+| Novidades | tutorial, conquistas, desafio do dia | robô completou o tutorial; capturas em PC e Pixel 7 |
+
+**Equilíbrio, antes e depois** (pontos de um jogador bom contra a CPU, simulador):
+
+| | Iniciante | Amador | Profissional | Lenda |
+|---|---|---|---|---|
+| Antes | 91% | 81% | 62% | 39% |
+| Depois | 70% | 59% | 54% | 40% |
+
+O rali médio caiu de 11–22 para 6–9 golpes. Antes, só topspin vencia tudo; agora a estratégia que escolhe o golpe certo para a bola é a melhor, e mirar sempre no centro é seguro mas não dominante. No navegador, um robô com atributos 72 e timing preciso fez 88% dos pontos no Iniciante e 58% na Lenda (rali máximo 34).
 
 ## Pendências conhecidas, não bloqueantes
 
@@ -77,7 +99,8 @@ Este relatório cobre a rodada de melhoria completa do jogo e das animações. O
 
 ```bash
 npm run build && npx vite preview --port 5198
-npm test        # regras e física
+npm test        # regras, física, equilíbrio e carreira
+npm run balance # simulador de equilíbrio (modos: vs, levels, calib, diag)
 npm run typecheck
 ```
 
