@@ -7,8 +7,8 @@ import {
   type Athlete, type Attrs, type Style,
 } from '../data/content';
 import {
-  closeTournament, currentMatch, deleteCareer, eligible, entry, loadCareer, me, newCareer, opponentId, PLAYER_ID, rankOf, roundName,
-  upgrade, upgradeCost, type CareerSave,
+  buyGear, canEnter, closeTournament, currentMatch, deleteCareer, eligible, entry, GEAR, GEAR_STEP, loadCareer, MAX_PLAYS, me, newCareer, opponentId,
+  PLAYER_ID, playsLeft, rankOf, roundName, upgrade, upgradeCost, withGear, type CareerSave,
 } from '../game/career';
 import type { MatchResult, MatchSetup } from '../game/match';
 
@@ -313,7 +313,7 @@ export class Screens {
   }
 
   // ----------------------------------------------------------------- carreira
-  careerHome(tab: 'torneios' | 'ranking' | 'evolucao' | 'historico' = 'torneios'): void {
+  careerHome(tab: 'torneios' | 'ranking' | 'evolucao' | 'loja' | 'historico' = 'torneios'): void {
     const c = loadCareer();
     if (!c) return this.careerCreate();
     this.career = c;
@@ -323,12 +323,14 @@ export class Screens {
     let body = '';
     if (tab === 'torneios') {
       body = `<div class="tlist">${TOURNAMENTS.map((t, i) => {
-        const ok = eligible(c, t);
+        const rankOk = eligible(c, t);
+        const left = playsLeft(c, t);
+        const ok = canEnter(c, t);
         const next = i === c.event;
         return `<div class="tour ${ok ? '' : 'locked'} ${next ? 'next' : ''}">
           <div><b>${esc(t.name)}</b><span>${esc(ARENAS.find((a) => a.id === t.arena)!.name)} · chave de ${t.size} · melhor de ${t.bestOf}</span>
-          <span>${ok ? `Campeão: ${t.points[4]} pts · ${t.xp[4]} XP · $ ${t.prize[4].toLocaleString('pt-BR')}` : `Exige ranking nº ${t.rankMin} ou melhor`}</span></div>
-          <button class="${ok ? 'primary' : ''}" data-t="${t.id}" ${ok ? '' : 'disabled'}>${ok ? 'Inscrever' : 'Bloqueado'}</button></div>`;
+          <span>${!rankOk ? `Exige ranking nº ${t.rankMin} ou melhor` : left ? `Campeão: ${t.points[4]} pts · ${t.xp[4]} XP · $ ${t.prize[4].toLocaleString('pt-BR')} · ${left} de ${MAX_PLAYS} inscrições na temporada` : 'Já disputado ' + MAX_PLAYS + 'x nesta temporada'}</span></div>
+          <button class="${ok ? 'primary' : ''}" data-t="${t.id}" ${ok ? '' : 'disabled'}>${ok ? 'Inscrever' : rankOk ? 'Esgotado' : 'Bloqueado'}</button></div>`;
       }).join('')}</div>`;
     } else if (tab === 'ranking') {
       body = `<ol class="rank">${c.ranking.map((e, i) => `<li class="${e.id === PLAYER_ID ? 'me' : ''}"><span class="n">${i + 1}</span><span class="nm">${esc(e.athlete.name)}</span><span class="ct">${e.athlete.country}</span><span class="ov">${overall(e.athlete.attrs)}</span><span class="pt">${e.points}</span></li>`).join('')}</ol>`;
@@ -338,8 +340,22 @@ export class Screens {
         <div class="evo">${(Object.keys(ATTR_LABEL) as (keyof Attrs)[]).map((k) => `<div class="bar"><span>${ATTR_LABEL[k]}</span><i><b style="width:${a[k]}%"></b></i><em>${a[k]}</em>
         <button data-up="${k}" ${c.xp < upgradeCost(a[k]) || a[k] >= 99 ? 'disabled' : ''}>+1 (${upgradeCost(a[k])} XP)</button></div>`).join('')}</div>
         <p class="small">Força: velocidade da bola · Efeito: spin · Controle: precisão · Velocidade: deslocamento e alcance · Reflexo: janela de timing.</p>`;
+    } else if (tab === 'loja') {
+      body = `<p>Você tem <b>$ ${c.money.toLocaleString('pt-BR')}</b>. Equipamento soma <b>+${GEAR_STEP}</b> por nível no atributo durante as partidas.</p>
+        <div class="tlist">${GEAR.map((g) => {
+          const lv = c.gear[g.id] ?? 0;
+          const max = lv >= g.costs.length;
+          const cost = max ? 0 : g.costs[lv];
+          return `<div class="tour ${max ? 'locked' : ''}"><div><b>${esc(g.name)} ${'★'.repeat(lv)}${'☆'.repeat(g.costs.length - lv)}</b>
+            <span>${esc(g.desc)} · ${ATTR_LABEL[g.attr]} +${lv * GEAR_STEP}${max ? ' (máximo)' : ` → +${(lv + 1) * GEAR_STEP}`}</span></div>
+            <button class="${!max && c.money >= cost ? 'primary' : ''}" data-buy="${g.id}" ${max || c.money < cost ? 'disabled' : ''}>${max ? 'Completo' : `$ ${cost.toLocaleString('pt-BR')}`}</button></div>`;
+        }).join('')}</div>`;
     } else {
-      body = c.log.length ? `<ul class="log">${c.log.map((l) => `<li><b>T${l.season} · ${esc(l.name)}</b><span>${esc(l.result)} · +${l.points} pts</span></li>`).join('')}</ul>` : '<p>Nenhum torneio disputado ainda.</p>';
+      const st = c.stats;
+      const pct = st.matches ? Math.round((c.wins / st.matches) * 100) : 0;
+      body = `<div class="kpis stats"><div><b>${st.matches}</b><span>partidas</span></div><div><b>${pct}%</b><span>aproveitamento</span></div>
+        <div><b>${st.gamesWon}-${st.gamesLost}</b><span>games</span></div><div><b>${st.bestStreak}</b><span>maior sequência</span></div>
+        <div><b>nº ${st.bestRank}</b><span>melhor ranking</span></div><div><b>${st.finals}</b><span>finais</span></div><div><b>$ ${st.spent.toLocaleString('pt-BR')}</b><span>gasto em equipamento</span></div></div>` + (c.log.length ? `<ul class="log">${c.log.map((l) => `<li><b>T${l.season} · ${esc(l.name)}</b><span>${esc(l.result)} · +${l.points} pts</span></li>`).join('')}</ul>` : '<p>Nenhum torneio disputado ainda.</p>');
     }
     this.render(`
       <header class="bar-top"><button class="ghost" data-back>← Menu</button><h2>Carreira</h2></header>
@@ -347,12 +363,13 @@ export class Screens {
         <div><h3>${esc(mine.athlete.name)}</h3><span>${mine.athlete.country} · ${STYLE_LABEL[mine.athlete.style]} · geral ${overall(mine.athlete.attrs)}</span></div>
         <div class="kpis"><div><b>nº ${r}</b><span>ranking</span></div><div><b>${mine.points}</b><span>pontos</span></div><div><b>$ ${c.money.toLocaleString('pt-BR')}</b><span>prêmios</span></div><div><b>${c.titles.length}</b><span>títulos</span></div><div><b>${c.wins}-${c.losses}</b><span>vitórias</span></div></div>
       </div>
-      <nav class="tabs">${(['torneios', 'ranking', 'evolucao', 'historico'] as const).map((k) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${{ torneios: 'Torneios', ranking: 'Ranking', evolucao: `Evolução${c.xp ? ` (${c.xp})` : ''}`, historico: 'Histórico' }[k]}</button>`).join('')}</nav>
+      <nav class="tabs">${(['torneios', 'ranking', 'evolucao', 'loja', 'historico'] as const).map((k) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${{ torneios: 'Torneios', ranking: 'Ranking', evolucao: `Evolução${c.xp ? ` (${c.xp})` : ''}`, loja: 'Loja', historico: 'Histórico' }[k]}</button>`).join('')}</nav>
       <div class="tabbody">${body}</div>
-      <p class="small">Temporada ${c.season} · <button class="link" data-del>Apagar carreira</button></p>`, 'wide');
+      <p class="small">Temporada ${c.season} · dificuldade ${esc(DIFFICULTIES.find((d) => d.id === c.difficulty)?.name ?? '')} · <button class="link" data-del>Apagar carreira</button></p>`, 'wide');
     this.on('[data-back]', () => this.back());
     this.on('[data-tab]', (el) => this.careerHome(el.dataset.tab as 'torneios'));
     this.on('[data-up]', (el) => { upgrade(c, el.dataset.up as keyof Attrs); this.careerHome('evolucao'); });
+    this.on('[data-buy]', (el) => { if (buyGear(c, el.dataset.buy as 'tenis')) Audio.play('ui_ok', { vol: 0.5 }); this.careerHome('loja'); });
     this.on('[data-t]', (el) => {
       const t = TOURNAMENTS.find((x) => x.id === el.dataset.t)!;
       import('../game/career').then((m) => { m.startTournament(c, t); this.careerBracket(); });
@@ -367,7 +384,7 @@ export class Screens {
 
   private draft = {
     name: '', country: 'BRA', style: 'equilibrado' as Style, shirt: SHIRT_COLORS[0], skin: SKIN_COLORS[2], hair: HAIR_COLORS[1],
-    hairStyle: 'curto' as Athlete['look']['hairStyle'], extra: { forca: 0, efeito: 0, controle: 0, velocidade: 0, reflexo: 0 } as Attrs,
+    hairStyle: 'curto' as Athlete['look']['hairStyle'], difficulty: '', extra: { forca: 0, efeito: 0, controle: 0, velocidade: 0, reflexo: 0 } as Attrs,
   };
   careerCreate() {
     const d = this.draft;
@@ -377,6 +394,7 @@ export class Screens {
       defensor: { forca: 40, efeito: 52, controle: 52, velocidade: 48, reflexo: 44 },
     };
     const POINTS = 12;
+    const diff = d.difficulty || this.app.opts.difficulty;
     const used = Object.values(d.extra).reduce((a, b) => a + b, 0);
     const attrs = Object.fromEntries((Object.keys(base[d.style]) as (keyof Attrs)[]).map((k) => [k, base[d.style][k] + d.extra[k]])) as unknown as Attrs;
     const preview: Athlete = { ...DEFAULT_ME, name: d.name || 'Seu nome', look: { skin: d.skin, hair: d.hair, hairStyle: d.hairStyle, shirt: d.shirt, shorts: 0x111111, trim: 0xffffff } };
@@ -400,6 +418,9 @@ export class Screens {
           <h3>Atributos <small>${POINTS - used} pontos para distribuir</small></h3>
           ${(Object.keys(ATTR_LABEL) as (keyof Attrs)[]).map((k) => `<div class="bar"><span>${ATTR_LABEL[k]}</span><i><b style="width:${attrs[k]}%"></b></i><em>${attrs[k]}</em>
             <button class="mini" data-minus="${k}" ${d.extra[k] <= 0 ? 'disabled' : ''}>−</button><button class="mini" data-plus="${k}" ${used >= POINTS ? 'disabled' : ''}>+</button></div>`).join('')}
+          <h3>Dificuldade da carreira</h3>
+          <div class="seg">${DIFFICULTIES.map((x) => `<button class="${x.id === diff ? 'on' : ''}" data-cdiff="${x.id}">${x.name}</button>`).join('')}</div>
+          <p class="small">Fica fixa durante toda a carreira.</p>
           <p class="small">Você começa como nº 64 do mundo. Vença torneios para subir e liberar os maiores eventos.</p>
           <button class="primary big" data-create>Começar carreira</button>
         </section>
@@ -412,13 +433,14 @@ export class Screens {
     this.on('[data-shirt]', (el) => { d.shirt = Number(el.dataset.shirt); this.careerCreate(); });
     this.on('[data-skin]', (el) => { d.skin = Number(el.dataset.skin); this.careerCreate(); });
     this.on('[data-hair]', (el) => { d.hair = Number(el.dataset.hair); this.careerCreate(); });
+    this.on('[data-cdiff]', (el) => { d.difficulty = el.dataset.cdiff!; this.careerCreate(); });
     this.on('[data-hs]', (el) => { d.hairStyle = el.dataset.hs as Athlete['look']['hairStyle']; this.careerCreate(); });
     this.on('[data-plus]', (el) => { const k = el.dataset.plus as keyof Attrs; if (used < POINTS) d.extra[k]++; this.careerCreate(); });
     this.on('[data-minus]', (el) => { const k = el.dataset.minus as keyof Attrs; if (d.extra[k] > 0) d.extra[k]--; this.careerCreate(); });
     this.on('[data-create]', () => {
       const name = (d.name || '').trim() || 'Novato';
       const player: Athlete = { id: PLAYER_ID, name, nick: '', country: d.country, style: d.style, attrs, look: preview.look, bio: '' };
-      this.career = newCareer(player);
+      this.career = newCareer(player, diff);
       this.stack = [() => this.menu(), () => this.careerHome()];
       this.careerHome();
     });
@@ -451,10 +473,10 @@ export class Screens {
         : `<div class="row"><button class="primary big" data-close>${run.finished || !run.alive ? 'Encerrar torneio' : 'Continuar'}</button></div>`}`, 'wide');
     this.on('[data-back]', () => this.reset(() => this.menu()));
     this.on('[data-play]', () => {
-      const diff = { ...DIFFICULTIES.find((d) => d.id === this.app.opts.difficulty)!, attrBonus: 0 };
+      const diff = { ...(DIFFICULTIES.find((d) => d.id === c.difficulty) ?? DIFFICULTIES[1]), attrBonus: 0 };
       const setup: MatchSetup = {
         mode: 'carreira', bestOf: t.bestOf, arena: ARENAS.find((a) => a.id === t.arena)!, title: `${t.name} · ${roundName(t.size, run.round)}`,
-        players: [{ athlete: me(c).athlete, human: true, diff }, { athlete: opp!, human: false, diff }],
+        players: [{ athlete: withGear(c), human: true, diff }, { athlete: opp!, human: false, diff }],
       };
       this.lastSetup = setup;
       this.hide();

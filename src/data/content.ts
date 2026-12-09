@@ -133,8 +133,8 @@ export interface Tournament {
 }
 
 export const TOURNAMENTS: Tournament[] = [
-  { id: 'copa', name: 'Copa do Clube', arena: 'clube', size: 8, bestOf: 3, rankMin: 999, points: [0, 10, 25, 45, 80], xp: [0, 2, 3, 4, 6], prize: [0, 200, 400, 700, 1200] },
-  { id: 'regional', name: 'Open Regional', arena: 'clube', size: 8, bestOf: 3, rankMin: 56, points: [0, 20, 45, 80, 140], xp: [0, 2, 3, 5, 7], prize: [0, 500, 900, 1500, 2500] },
+  { id: 'copa', name: 'Copa do Clube', arena: 'clube', size: 8, bestOf: 3, rankMin: 999, points: [0, 15, 35, 60, 100], xp: [0, 2, 3, 4, 6], prize: [0, 200, 400, 700, 1200] },
+  { id: 'regional', name: 'Open Regional', arena: 'clube', size: 8, bestOf: 3, rankMin: 58, points: [0, 20, 45, 80, 140], xp: [0, 2, 3, 5, 7], prize: [0, 500, 900, 1500, 2500] },
   { id: 'neon', name: 'Desafio Neon', arena: 'neon', size: 8, bestOf: 5, rankMin: 40, points: [0, 35, 70, 120, 200], xp: [0, 3, 4, 6, 8], prize: [0, 900, 1600, 2800, 4500] },
   { id: 'nacional', name: 'Campeonato Nacional', arena: 'neon', size: 16, bestOf: 5, rankMin: 30, points: [10, 50, 100, 180, 300], xp: [1, 3, 5, 7, 10], prize: [300, 1500, 3000, 5000, 9000] },
   { id: 'masters', name: 'Masters Mesa de Ouro', arena: 'mundial', size: 8, bestOf: 5, rankMin: 16, points: [0, 90, 180, 300, 500], xp: [0, 4, 6, 8, 12], prize: [0, 5000, 9000, 15000, 25000] },

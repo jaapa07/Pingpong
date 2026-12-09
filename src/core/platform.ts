@@ -13,7 +13,7 @@ export const isMobile = isTouch && typeof screen !== 'undefined' && Math.min(scr
 export const isStandalone = () => mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)') || (navigator as Nav).standalone === true;
 
 // ---------------------------------------------------------------- tela cheia e orientação
-const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+const doc = (typeof document !== 'undefined' ? document : {}) as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
 type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 
 export const canFullscreen = () => !!(document.documentElement.requestFullscreen || (document.documentElement as FsEl).webkitRequestFullscreen);

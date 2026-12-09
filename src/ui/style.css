@@ -104,6 +104,7 @@ table.stats thead th { font-size: 18px; }
 .kpis b { font-size: 26px; font-weight: 900; color: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .kpis span { color: var(--mute); font-size: 14px; }
 .kpis.big { justify-content: center; margin: 14px 0; }
+.kpis.stats { margin: 4px 0 16px; justify-content: flex-start; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
 .tabbody { min-height: 260px; }
 .tlist { display: grid; gap: 8px; }
