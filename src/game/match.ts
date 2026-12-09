@@ -633,7 +633,7 @@ export class Match {
     else if (type === 'bloqueio' || type === 'corte') Audio.play(`hit_flat${(Math.random() * 3) | 0}`, { vol: 0.5 + Math.min(0.35, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.1, pan });
     else Audio.play('hit_pop', { vol: 0.55 + Math.min(0.4, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.15, pan });
     if (c.setup.human) vibrate(type === 'smash' ? 28 : 14);
-    if (type === 'smash' || (c.setup.human && timing > 0.85)) this.hitStop = type === 'smash' ? 0.07 : 0.045;
+    if (this.world.opts.shake && (type === 'smash' || (c.setup.human && timing > 0.85))) this.hitStop = type === 'smash' ? 0.07 : 0.045;
     if (c.setup.human && timing > 0.85 && type !== 'smash') fx.burst(this.tmp, 14, 1.6, 0xffd400);
     if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type], timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
     if (this.setup.mode === 'treino') { this.training.hits++; }

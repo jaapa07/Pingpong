@@ -14,11 +14,15 @@ export interface Options {
   replays: boolean;
   shake: boolean;
   difficulty: string;
+  textSize: 'normal' | 'grande';
 }
+
+/** Quem pediu menos movimento ao sistema começa sem tremor nem câmera lenta. */
+const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const DEFAULT_OPTIONS: Options = {
   music: 0.45, sfx: 0.9, crowd: 0.6, voice: 0.9,
-  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: true, difficulty: 'amador',
+  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: !reducedMotion, difficulty: 'amador', textSize: 'normal',
 };
 
 const KEY_OPT = 'mesa-de-ouro:opcoes';
@@ -26,7 +30,7 @@ const KEY_OPT = 'mesa-de-ouro:opcoes';
 /** Valores aceitos para cada opção de texto (um save antigo ou editado não pode quebrar o jogo). */
 const ENUMS: Partial<Record<keyof Options, readonly string[]>> = {
   quality: ['baixa', 'alta'], camera: ['atras', 'alta', 'dinamica'], movement: ['auto', 'manual'],
-  difficulty: ['iniciante', 'amador', 'pro', 'lenda'],
+  difficulty: ['iniciante', 'amador', 'pro', 'lenda'], textSize: ['normal', 'grande'],
 };
 const RANGES: Partial<Record<keyof Options, [number, number]>> = { speed: [0.4, 1.2] };
 

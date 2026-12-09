@@ -56,15 +56,16 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const Y = new THREE.Vector3(0, 1, 0);
 
 /** IK de dois ossos: devolve a junta do meio. `end` pode ser encurtado se estiver fora de alcance. */
+const _dir = new THREE.Vector3(), _pole = new THREE.Vector3(), _seg = new THREE.Vector3(), _m4 = new THREE.Matrix4();
 function ik2(a: THREE.Vector3, end: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, outMid: THREE.Vector3) {
-  const dir = end.clone().sub(a);
+  const dir = _dir.copy(end).sub(a);
   let d = dir.length();
   if (d < 1e-5) { dir.set(0, -1, 0); d = 1e-5; } else dir.divideScalar(d);
   d = clamp(d, Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.002);
   end.copy(a).addScaledVector(dir, d);
   const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
   const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
-  const p = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  const p = _pole.copy(pole).addScaledVector(dir, -pole.dot(dir));
   if (p.lengthSq() < 1e-8) p.set(0, 0, -1).addScaledVector(dir, -dir.z);
   p.normalize();
   return outMid.copy(a).addScaledVector(dir, x).addScaledVector(p, h);
@@ -342,8 +343,11 @@ export class AthleteView {
     if (!show) {
       if (this.trailPts.length) this.trailPts.length = Math.max(0, this.trailPts.length - 4);
     } else {
-      this.trailPts.unshift(top.clone(), bottom.clone());
-      if (this.trailPts.length > AthleteView.TRAIL_N * 2) this.trailPts.length = AthleteView.TRAIL_N * 2;
+      // reaproveita os vetores que saem do fim do rastro
+      const max = AthleteView.TRAIL_N * 2;
+      const b = this.trailPts.length >= max ? this.trailPts.pop()! : new THREE.Vector3();
+      const t = this.trailPts.length >= max - 1 ? this.trailPts.pop()! : new THREE.Vector3();
+      this.trailPts.unshift(t.copy(top), b.copy(bottom));
     }
     const n = this.trailPts.length / 2;
     this.trail.visible = n >= 2;
@@ -604,7 +608,7 @@ export class AthleteView {
       this.elbow[i].position.copy(el);
       if (i === 1) {
         this.paddle.position.copy(target);
-        this.paddle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ux, uy, nzo));
+        this.paddle.quaternion.setFromRotationMatrix(_m4.makeBasis(ux, uy, nzo));
       } else {
         this.handL.position.copy(target);
         const d = target.clone().sub(el).normalize();
@@ -622,7 +626,7 @@ export class AthleteView {
 
   private seg(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) {
     o.position.copy(a).add(b).multiplyScalar(0.5);
-    const d = b.clone().sub(a);
+    const d = _seg.copy(b).sub(a);
     if (d.lengthSq() < 1e-10) return;
     // cilindro: +y aponta de b para a (topo mais largo na junta de cima)
     o.quaternion.setFromUnitVectors(Y, d.normalize().negate());

@@ -520,7 +520,8 @@ export class Screens {
           <h3>Movimento</h3>${seg('movement', o.movement, [['auto', 'Automático (só mira)'], ['manual', 'Manual']])}
           <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mira e timing'], [false, 'Sem marcadores']])}
           ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
-          ${seg('shake', o.shake, [[true, 'Tremor no smash'], [false, 'Sem tremor']])}
+          ${seg('shake', o.shake, [[true, 'Tremor e pausa no impacto'], [false, 'Sem efeitos de movimento']])}
+          <h3>Texto</h3>${seg('textSize', o.textSize, [['normal', 'Normal'], ['grande', 'Grande']])}
           ${canFullscreen() ? `<h3>Tela</h3><div class="seg"><button data-fs>${isFullscreen() ? 'Sair da tela cheia' : 'Tela cheia'}</button></div>` : ''}
         </section>
       </div>`, 'wide');

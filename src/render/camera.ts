@@ -17,6 +17,10 @@ export class CameraRig {
   hero = new THREE.Vector3();    // alvo do close
   heroFacing = 1;
   shakeOn = true;
+  private tp = new THREE.Vector3();
+  private tl = new THREE.Vector3();
+  private lastFov = 0;
+  private lastAspect = 0;
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(48, aspect, 0.05, 120);
@@ -30,7 +34,7 @@ export class CameraRig {
   update(dt: number, instant = false) {
     this.t += dt;
     const portrait = this.cam.aspect < 1;
-    const tp = new THREE.Vector3(), tl = new THREE.Vector3();
+    const tp = this.tp, tl = this.tl;
     let k = 6;
     switch (this.mode) {
       case 'atras':
@@ -90,6 +94,9 @@ export class CameraRig {
       this.cam.position.y += (Math.random() - 0.5) * s;
     }
     this.cam.lookAt(this.look);
-    this.cam.updateProjectionMatrix();
+    if (this.cam.fov !== this.lastFov || this.cam.aspect !== this.lastAspect) {
+      this.lastFov = this.cam.fov; this.lastAspect = this.cam.aspect;
+      this.cam.updateProjectionMatrix();
+    }
   }
 }

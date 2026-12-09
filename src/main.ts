@@ -100,6 +100,7 @@ function applyOptions() {
   Audio.setVolume('crowd', opts.crowd);
   Audio.setVolume('voice', opts.voice);
   rig.shakeOn = opts.shake;
+  document.body.classList.toggle('big-text', opts.textSize === 'grande');
   if (match && match.state !== 'intro' && match.setup.mode !== 'dois') rig.mode = opts.camera;
   if (maxRatio() !== pixelRatio) applyQuality();
 }
@@ -203,15 +204,43 @@ applyOptions();
 showMenuVenue();
 screens.title();
 
-// FPS: reduz a resolução sozinho se ficar lento
+// avisos de falha: perda do contexto WebGL (driver/aba em segundo plano) e erros inesperados
+function fault(msg: string, action?: [string, () => void]) {
+  if (document.querySelector('.fault')) return;
+  const el = document.createElement('div');
+  el.className = 'fault';
+  el.setAttribute('role', 'alert');
+  el.innerHTML = `<span></span>${action ? '<button class="primary" data-act></button>' : ''}<button class="ghost" data-x aria-label="Fechar">✕</button>`;
+  el.querySelector('span')!.textContent = msg;
+  if (action) { const b = el.querySelector<HTMLButtonElement>('[data-act]')!; b.textContent = action[0]; b.onclick = action[1]; }
+  el.querySelector<HTMLButtonElement>('[data-x]')!.onclick = () => el.remove();
+  document.body.append(el);
+}
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();   // permite que o navegador restaure o contexto
+  if (match && !match.paused) openPause();
+  fault('Os gráficos foram interrompidos pelo navegador.', ['Recarregar', () => location.reload()]);
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => { document.querySelector('.fault')?.remove(); });
+let faults = 0;
+const onFault = (err: unknown) => {
+  console.error(err);
+  if (++faults <= 3) fault('Algo deu errado. Se o jogo travar, recarregue a página.', ['Recarregar', () => location.reload()]);
+};
+addEventListener('error', (e) => onFault(e.error ?? e.message));
+addEventListener('unhandledrejection', (e) => onFault(e.reason));
+
+// FPS: reduz a resolução sozinho se ficar lento e volta a subir quando sobra folga
 const TURBO = Number(new URLSearchParams(location.search).get('turbo')) || 1; // só para testes automatizados
-let slow = 0;
+let slow = 0, fast = 0, drops = 0;
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (dt > 0.034) slow += dt; else slow = Math.max(0, slow - dt * 0.5);
-  if (slow > 3 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); slow = 0; }
+  if (dt < 0.02 && !document.hidden) fast += dt; else fast = 0;
+  if (slow > 3 && pixelRatio > 0.8) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); slow = 0; fast = 0; drops++; }
+  else if (fast > 10 * (1 + drops) && pixelRatio < maxRatio()) { pixelRatio = Math.min(maxRatio(), pixelRatio + 0.25); renderer.setPixelRatio(pixelRatio); fast = 0; }
   pollPad(dt);
   if (match) {
     for (let i = 1; i < TURBO; i++) match?.update(dt);

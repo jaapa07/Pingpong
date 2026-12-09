@@ -235,6 +235,7 @@ table.keys td { padding: 7px 0; border-bottom: 1px solid var(--line); }
   .shotinfo { bottom: auto; top: 30%; }
   .oppshot { top: calc(max(10px, env(safe-area-inset-top)) + 76px); padding: 3px 12px; }
   .oppshot b { font-size: 16px; } .oppshot i { font-size: 13px; }
+  .big-text .oppshot { top: calc(max(10px, env(safe-area-inset-top)) + 84px); }
   /* entre o direcional e os botões, longe do placar */
   .hint { bottom: max(10px, env(safe-area-inset-bottom)); font-size: 14px; padding: 5px 12px; max-width: calc(100vw - 2 * (max(14px, env(safe-area-inset-left)) + 168px)); }
   .screens { place-items: start center; padding-top: max(10px, env(safe-area-inset-top)); }
@@ -266,3 +267,11 @@ table.keys td { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .menu .install { border-color: rgba(245,196,0,0.55); background: linear-gradient(90deg, rgba(245,196,0,0.18), rgba(245,196,0,0.04)); }
 ol.steps { margin: 8px 0 0; padding-left: 1.3em; display: grid; gap: 12px; font-size: 19px; }
 ol.steps b { color: var(--gold); }
+
+/* texto grande (opção de acessibilidade) */
+.big-text .screens > * { zoom: 1.15; }
+.big-text .callout, .big-text .subcall, .big-text .oppshot, .big-text .hint, .big-text .shotinfo, .big-text .sb, .big-text .rally { zoom: 1.2; }
+
+/* aviso de falha (gráficos ou erro inesperado) */
+.fault { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; background: rgba(12,12,18,0.94); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; max-width: min(92vw, 560px); color: #fff; }
+.fault button { flex: none; }

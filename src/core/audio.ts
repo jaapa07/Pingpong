@@ -37,17 +37,31 @@ class AudioManager {
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
+  private fetching = new Map<string, Promise<void>>();
+  private fetchOne(n: string) {
+    const ctx = this.ctx;
+    if (!ctx) return Promise.resolve();
+    let p = this.fetching.get(n);
+    if (!p) {
+      p = (async () => {
+        try {
+          const r = await fetch(`assets/audio/${n}.mp3`);
+          const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+          this.buffers.set(n, buf);
+          if (n === this.pendingMusic) this.playMusic(n);
+        } catch { /* o jogo funciona sem som */ }
+      })();
+      this.fetching.set(n, p);
+    }
+    return p;
+  }
+
+  /** Efeitos primeiro; a música (os arquivos maiores) só quando for tocar. */
   private load() {
     if (this.loading || !this.ctx) return this.loading;
-    const ctx = this.ctx;
-    this.loading = Promise.all(FILES.map(async (n) => {
-      try {
-        const r = await fetch(`assets/audio/${n}.mp3`);
-        const buf = await ctx.decodeAudioData(await r.arrayBuffer());
-        this.buffers.set(n, buf);
-        if (n === this.pendingMusic) this.playMusic(n);
-      } catch { /* o jogo funciona sem som */ }
-    })).then(() => undefined);
+    this.loading = Promise.all(FILES.filter((n) => !n.startsWith('music_')).map((n) => this.fetchOne(n))).then(() => {
+      if (this.pendingMusic && this.volume.music > 0) void this.fetchOne(this.pendingMusic);
+    });
     return this.loading;
   }
 
@@ -61,6 +75,7 @@ class AudioManager {
   setVolume(ch: Channel, v: number) {
     this.volume[ch] = v;
     if (this.gains[ch]) this.gains[ch].gain.value = v;
+    if (ch === 'music' && v > 0 && this.pendingMusic && !this.music) this.playMusic(this.pendingMusic);
   }
 
   play(name: string, opts: { vol?: number; rate?: number; pan?: number } = {}) {
@@ -125,7 +140,7 @@ class AudioManager {
     }
     if (!name || !ctx) return;
     const buf = this.buffers.get(name);
-    if (!buf) return;
+    if (!buf) { if (this.volume.music > 0) void this.fetchOne(name); return; }
     const src = ctx.createBufferSource();
     src.buffer = buf; src.loop = name !== 'music_victory';
     const g = ctx.createGain();
