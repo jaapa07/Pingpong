@@ -58,7 +58,14 @@ class InputManager {
       this.mouseBtn = e.button === 2 ? 'corte' : e.button === 1 ? 'smash' : 'topspin';
     });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('wheel', (e) => { if (e.deltaY < 0) this.mouseBtn = 'smash'; }, { passive: true });
+    // roda para cima = smash; para baixo = flick. Um gesto só por vez (trackpad manda dezenas de eventos de inércia).
+    let wheelAt = 0;
+    el.addEventListener('wheel', (e) => {
+      const now = performance.now();
+      const gap = now - wheelAt; wheelAt = now;
+      if (gap < 350 || Math.abs(e.deltaY) < 4) return; // inércia ou toque leve no trackpad
+      this.mouseBtn = e.deltaY < 0 ? 'smash' : 'flick';
+    }, { passive: true });
   }
 
   isDown(code: string) { return this.down.has(code); }

@@ -1,11 +1,20 @@
-// Service worker do Mesa de Ouro: deixa o jogo abrir e rodar offline depois da primeira visita.
+// Service worker do Mesa de Ouro: baixa o jogo inteiro na 1ª visita e deixa jogar offline.
 // Página: rede primeiro (pega atualizações), cache se estiver offline.
 // Arquivos do jogo (JS/CSS com hash, sons, fontes, ícones): cache primeiro.
-const CACHE = 'mesa-de-ouro-v1';
+const CACHE = 'mesa-de-ouro-v2';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+  // baixa o jogo inteiro (lista gerada no build) para funcionar offline já depois da 1ª visita
+  e.waitUntil(
+    caches.open(CACHE).then(async (c) => {
+      await c.addAll(CORE);
+      try {
+        const list = await (await fetch('./precache.json', { cache: 'no-store' })).json();
+        await c.addAll(list.files.filter((f) => !CORE.includes(f)));
+      } catch { /* sem lista (modo dev): cacheia sob demanda */ }
+    }).then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {

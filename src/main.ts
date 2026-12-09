@@ -193,7 +193,7 @@ addEventListener('keydown', (e) => {
   Audio.unlock();
   if (e.code === 'Enter' && !match) {
     const btn = document.querySelector<HTMLButtonElement>('.screens [data-go]');
-    btn?.click();
+    if (btn) { e.preventDefault(); btn.click(); } // sem o preventDefault o mesmo Enter "clica" o botão focado do menu
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && match && !match.paused) openPause(); });

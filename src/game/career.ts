@@ -52,8 +52,8 @@ function genAthlete(id: string, level: number): Athlete {
 
 export function loadCareer(): (CareerSave & { player: Athlete }) | null {
   const s = loadJSON<CareerSave>(KEY);
-  if (!s || s.version !== 1) return null;
-  const me = s.ranking.find((r) => r.id === PLAYER_ID);
+  if (!s || typeof s !== 'object' || s.version !== 1 || !Array.isArray(s.ranking)) return null;
+  const me = s.ranking.find((r) => r && r.id === PLAYER_ID && r.athlete?.attrs);
   if (!me) return null;
   return Object.assign(s, { player: me.athlete });
 }
@@ -98,8 +98,12 @@ export function startTournament(s: CareerSave, t: Tournament) {
     .slice(0, t.size - 1)
     .map((x) => x.r.id);
   const field = [PLAYER_ID, ...pool];
-  // cabeças de chave pelo ranking, você em posição aleatória
+  // cabeças de chave (1/4 da chave) pelo ranking; os demais, você incluído, sorteados
   field.sort((a, b) => rankOf(s, a) - rankOf(s, b));
+  const nSeeds = Math.max(2, t.size / 4);
+  const rest = field.slice(nSeeds);
+  for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  field.splice(nSeeds, rest.length, ...rest);
   const seeded = seedOrder(t.size).map((i) => field[i]);
   const r0: RunMatch[] = [];
   for (let i = 0; i < seeded.length; i += 2) r0.push({ a: seeded[i], b: seeded[i + 1], winner: null, score: '' });

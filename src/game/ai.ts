@@ -69,6 +69,12 @@ export class AiBrain {
 
   reset() { this.plan = null; this.pending = null; }
 
+  /** A bola mudou de trajetória (fita): relê rápido, sem largar o plano atual enquanto isso. */
+  reread(simT: number) {
+    const react = 0.6 * this.diff.reaction * (1.3 - 0.6 * a01(this.attrs.reflexo));
+    this.pending = { at: simT + react };
+  }
+
   /** Lê a trajetória (se for a hora) e devolve o plano atual. */
   think(ball: Ball, simT: number, oppX: number): AiPlan | null {
     if (this.pending && simT >= this.pending.at) {

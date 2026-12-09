@@ -123,7 +123,8 @@ export class Referee {
         if (side !== h) { this.phase = 'receive'; return null; }
         return this.end(recv, 'Na rede');
       case 'receive':
-        return this.end(h, side === recv ? 'Dois quiques' : 'Ponto');
+        if (side === recv) return this.end(h, this.shots <= 1 ? 'Ace' : 'Dois quiques');
+        return this.end(h, 'Ponto');
       default:
         return null;
     }

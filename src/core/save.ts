@@ -23,11 +23,37 @@ export const DEFAULT_OPTIONS: Options = {
 
 const KEY_OPT = 'mesa-de-ouro:opcoes';
 
+/** Valores aceitos para cada opção de texto (um save antigo ou editado não pode quebrar o jogo). */
+const ENUMS: Partial<Record<keyof Options, readonly string[]>> = {
+  quality: ['baixa', 'alta'], camera: ['atras', 'alta', 'dinamica'], movement: ['auto', 'manual'],
+  difficulty: ['iniciante', 'amador', 'pro', 'lenda'],
+};
+const RANGES: Partial<Record<keyof Options, [number, number]>> = { speed: [0.4, 1.2] };
+
+/** Fica só com o que tem o tipo certo; o resto volta ao padrão. */
+export function sanitizeOptions(raw: unknown): Options {
+  const o = { ...DEFAULT_OPTIONS } as Record<string, unknown>;
+  if (!raw || typeof raw !== 'object') return o as unknown as Options;
+  for (const [k, def] of Object.entries(DEFAULT_OPTIONS)) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v !== typeof def) continue;
+    if (typeof v === 'number') {
+      const [lo, hi] = RANGES[k as keyof Options] ?? [0, 1];
+      if (!Number.isFinite(v)) continue;
+      o[k] = Math.max(lo, Math.min(hi, v));
+    } else if (typeof v === 'string') {
+      const allowed = ENUMS[k as keyof Options];
+      if (!allowed || allowed.includes(v)) o[k] = v;
+    } else o[k] = v;
+  }
+  return o as unknown as Options;
+}
+
 export function loadOptions(): Options {
   try {
     const raw = localStorage.getItem(KEY_OPT);
-    if (raw) return { ...DEFAULT_OPTIONS, ...JSON.parse(raw) };
-  } catch { /* sem armazenamento */ }
+    if (raw) return sanitizeOptions(JSON.parse(raw));
+  } catch { /* sem armazenamento ou JSON quebrado */ }
   return { ...DEFAULT_OPTIONS };
 }
 

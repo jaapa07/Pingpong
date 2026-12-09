@@ -527,7 +527,7 @@ export class Screens {
             <tr><th>Topspin</th><td>Clique esquerdo · J · Espaço · botão A</td></tr>
             <tr><th>Corte (backspin)</th><td>Clique direito · K · botão B</td></tr>
             <tr><th>Smash</th><td>Roda do mouse para cima · L · botão X/Y</td></tr>
-            <tr><th>Flick</th><td>I · botão LB/RB</td></tr>
+            <tr><th>Flick</th><td>Roda do mouse para baixo · I · botão LB/RB</td></tr>
             <tr><th>Mirar</th><td>Direção segurada no contato (↑ fundo, ↓ curta, ← →). Com mouse: aponte para onde quer jogar. O alvo azul na mesa mostra a mira.</td></tr>
             <tr><th>Saque</th><td>Golpe escolhe o tipo e lança a bola · aperte de novo na faixa amarela</td></tr>
             <tr><th>Pausa</th><td>Esc · P · botão Start</td></tr>

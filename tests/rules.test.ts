@@ -62,6 +62,14 @@ describe('árbitro', () => {
     expect(r.table(0)).toEqual({ kind: 'point', winner: 1, reason: 'Dois quiques' });
   });
 
+  it('saque curto que quica duas vezes sem devolução é ace', () => {
+    const r = new Referee();
+    r.serve(0);
+    expect(r.table(0)).toBeNull();
+    expect(r.table(1)).toBeNull();
+    expect(r.table(1)).toEqual({ kind: 'point', winner: 0, reason: 'Ace' });
+  });
+
   it('saque que não quica do próprio lado é falta', () => {
     const r = new Referee();
     r.serve(1);

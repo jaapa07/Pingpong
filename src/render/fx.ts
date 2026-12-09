@@ -16,6 +16,8 @@ function ballTexture() {
   return t;
 }
 
+const RING_GEO = new THREE.RingGeometry(0.02, 0.035, 24);
+
 export class Fx {
   /** Spin da bola (rad/s); a bola gira em câmera lenta proporcional, para o efeito ficar visível. */
   spin = new THREE.Vector3();
@@ -143,7 +145,7 @@ export class Fx {
   clearTrail() { this.trailPos.length = 0; for (const t of this.trail) t.visible = false; }
 
   ring(x: number, y: number, z: number, color = 0xffffff, size = 1) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.035, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+    const m = new THREE.Mesh(RING_GEO, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, y + 0.003, z);
     m.scale.setScalar(size);
@@ -208,7 +210,7 @@ export class Fx {
       r.t += dt;
       r.m.scale.multiplyScalar(1 + dt * 6);
       (r.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - r.t * 2.5);
-      if (r.t > 0.4) { r.m.removeFromParent(); r.m.geometry.dispose(); return false; }
+      if (r.t > 0.4) { r.m.removeFromParent(); (r.m.material as THREE.Material).dispose(); return false; }
       return true;
     });
     // faíscas

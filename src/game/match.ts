@@ -298,7 +298,7 @@ export class Match {
         const serving = (this.state === 'serve' || this.state === 'toss') && this.score.server() === c.i && this.setup.mode !== 'treino';
         const receiving = this.state === 'rally' && this.ref.phase !== 'dead' && this.ref.hitter !== c.i;
         if (!aimShown && (serving || receiving)) {
-          const type = serving ? (this.state === 'toss' ? c.serveType : 'curto') : (c.queued?.type ?? 'topspin');
+          const type = serving ? c.serveType : (c.queued?.type ?? 'topspin');
           const a = aimPoint(c.i, type, c.aim.x, c.aim.d);
           fx.showAim(a.x, a.z, true);
           aimShown = true;
@@ -514,6 +514,7 @@ export class Match {
       if (e.cord) this.hud.callout('FITA!', 'info', 0.8);
       const recv = this.comps[other(this.ref.hitter)];
       if (recv.setup.human) this.planHuman(recv);
+      else recv.ai?.reread(this.simT);
       return null;
     }
     Audio.tock(0.8, pan, 0.6);
@@ -582,13 +583,13 @@ export class Match {
         this.swings.push({ t: this.simT, i: c.i, type, side });
       }
     } else {
-      const q = c.queued && this.simT - c.queued.at < 0.6 ? c.queued : null;
+      const q = c.queued;
       aimX = c.aim.x; aimDepth = c.aim.d;
       if (q) {
         type = q.type;
         const d = this.simT - q.at;
         const width = 0.1 + 0.1 * a01(c.attrs.reflexo);
-        timing = Math.max(0.1, Math.min(1, 1 - Math.max(0, Math.abs(d - 0.15) - 0.03) / (width * 1.6)));
+        timing = Math.max(0.2, Math.min(1, 1 - Math.max(0, Math.abs(d - 0.15) - 0.03) / (width * 1.6)));
         timingLabel = timing > 0.85 ? 'PERFEITO' : timing > 0.6 ? 'BOM' : d < 0.15 ? 'ATRASADO' : 'ADIANTADO';
         cls = timing > 0.85 ? 'q-top' : timing > 0.6 ? 'q-ok' : 'q-bad';
       } else {

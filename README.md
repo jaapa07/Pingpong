@@ -6,7 +6,7 @@ Jogo de tênis de mesa (ping pong) em 3D, feito com **Three.js + TypeScript + Vi
 
 ## PC e celular
 
-O mesmo jogo roda no navegador do **computador** (teclado, mouse ou controle) e do **celular ou tablet** (controles de toque). Também pode ser **instalado como app**, com ícone próprio, tela cheia e funcionamento **offline** depois da primeira abertura:
+O mesmo jogo roda no navegador do **computador** (teclado, mouse ou controle) e do **celular ou tablet** (controles de toque). Também pode ser **instalado como app**, com ícone próprio, tela cheia e funcionamento **offline** já depois da primeira abertura:
 
 | Aparelho | Como instalar |
 |---|---|
@@ -42,7 +42,7 @@ Outros comandos: `npm test` (regras e física), `npm run typecheck`, `npm run bu
 | Topspin | J ou Espaço | clique esquerdo | A | TOP |
 | Corte (backspin) | K | clique direito | B | CORTE |
 | Smash | L | roda para cima | X / Y | SMASH |
-| Flick | I | — | LB / RB | FLICK |
+| Flick | I | roda para baixo | LB / RB | FLICK |
 | Mirar | direção segurada no contato (↑ fundo, ↓ curta) | apontar (Automático) ou movimento no contato (Manual) | analógico | analógico |
 | Saque | golpe escolhe o tipo e lança a bola, aperte de novo na faixa amarela | igual | igual | igual |
 | Pausa | Esc ou P | botão II | Start | botão II |
