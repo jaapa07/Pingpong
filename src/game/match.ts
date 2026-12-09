@@ -12,6 +12,7 @@ import type { Fx } from '../render/fx';
 import { Hud } from '../ui/hud';
 import { buildVenue, type Venue } from '../world/venue';
 import { AiBrain, BH_OFFSET, FH_OFFSET, predictContact } from './ai';
+import { AUTO_MOVE, speedDelay, humanTiming, IDEAL_LEAD, MANUAL_SPEED, pressureOf, reachOf, zoneCheck } from './rally';
 import { simulate, solveShot, spinFor, stepBall, TABLE, topspinOf, type Ball, type BallEvent, type V3 } from './physics';
 import { MatchScore, other, Referee, type Pid, type RallyResult } from './rules';
 import { aimPoint, planServe, planShot, SERVE_LABEL, SHOT_LABEL, type ServeType, type ShotType } from './shots';
@@ -32,6 +33,11 @@ const STEP = 1 / 240;
 /** Libera geometrias, materiais e texturas de um objeto (evita acumular memória de vídeo a cada partida). */
 const a01 = (v: number) => Math.max(0, Math.min(1, (v - 20) / 79));
 const newStats = (): PlayerStats => ({ points: 0, winners: 0, errors: 0, aces: 0, topSpeed: 0, shots: 0 });
+
+/** Mira padrão: o lado da mesa mais longe do adversário (no referencial de quem bate). */
+function openSideAim(c: { right: number }, oppX: number) {
+  return -Math.sign(oppX * c.right || 1) * 0.55;
+}
 
 class Comp {
   view: AthleteView;
@@ -62,8 +68,8 @@ class Comp {
   get sign() { return this.i === 0 ? 1 : -1; }
   get right() { return this.i === 0 ? 1 : -1; }
   get name() { return this.setup.athlete.name; }
-  maxSpeed() { return this.ai ? this.ai.maxSpeed() : 1.6 + 1.9 * a01(this.attrs.velocidade); }
-  reach() { return 0.62 + 0.12 * a01(this.attrs.velocidade); }
+  maxSpeed(auto = true) { return this.ai ? this.ai.maxSpeed() : (1.6 + 1.9 * a01(this.attrs.velocidade)) * (auto ? AUTO_MOVE.speed : MANUAL_SPEED); }
+  reach() { return reachOf(this.attrs.velocidade); }
   errMul() { return this.setup.human ? 1 : this.setup.diff.errMul; }
 }
 
@@ -192,7 +198,10 @@ export class Match {
         if (Math.abs(s.mouse.vx) > 0.8) ax = Math.sign(s.mouse.vx) * Math.min(1, Math.abs(s.mouse.vx) / 3);
         if (Math.abs(s.mouse.vy) > 0.8) ad = Math.sign(s.mouse.vy) * Math.min(1, Math.abs(s.mouse.vy) / 3);
       }
-      c.aim.x = ax; c.aim.d = ad === 0 && !s.mouse ? 0.2 : ad;
+      // sem direção: mira no lado aberto (longe do adversário), meia profundidade
+      const idle = ax === 0 && ad === 0 && !s.mouse;
+      c.aim.x = idle ? openSideAim(c, this.comps[other(c.i)].pos.x) : ax;
+      c.aim.d = idle ? 0.35 : ad;
     }
   }
 
@@ -304,7 +313,7 @@ export class Match {
           aimShown = true;
         }
         if (!timingShown && receiving && c.hplan?.hit && !this.twoPlayers) {
-          const k = c.hplan.hitT - 0.15 - this.simT;
+          const k = c.hplan.hitT - IDEAL_LEAD - this.simT;
           const real = k / Math.max(0.3, this.world.opts.speed);
           this.tmp.set(c.hplan.hit.x, c.hplan.hit.y, c.hplan.hit.z);
           fx.showTiming(this.tmp, real, this.world.rig.cam, !!c.queued);
@@ -357,7 +366,7 @@ export class Match {
 
   private strikeServe(c: Comp, timing: number) {
     const intent = c.ai ? c.ai.serve() : { type: c.serveType, aimX: c.aim.x, aimDepth: c.aim.d, timing };
-    if (c.ai) intent.type = c.serveType;
+    if (c.ai) { intent.type = c.serveType; c.ai.lastServe = c.serveType; }
     const res = planServe(this.ball.p, c.i, intent, c.attrs, this.rand, c.errMul());
     this.ball.v = res.v; this.ball.w = res.w;
     this.ref.serve(c.i);
@@ -376,7 +385,8 @@ export class Match {
 
   private afterStrike(c: Comp) {
     const o = this.comps[other(c.i)];
-    o.ai?.onOpponentHit(this.simT);
+    const bv = this.ball.v;
+    o.ai?.onOpponentHit(this.simT, speedDelay(Math.hypot(bv.x, bv.y, bv.z)));
     o.queued = null;
     o.from = { x: o.pos.x, z: o.pos.z };
     o.view.splitStep();
@@ -447,7 +457,7 @@ export class Match {
 
   private moveComp(c: Comp, dt: number) {
     let tx = c.pos.x, tz = c.pos.z, direct = false;
-    const max = c.maxSpeed();
+    const max = c.maxSpeed(this.autoMove);
     const serving = (this.state === 'serve' || this.state === 'toss') && this.score.server() === c.i && this.setup.mode !== 'treino';
     if (c.setup.human && c.input && this.autoMove) {
       // movimento automático: o atleta vai sozinho até a bola; o direcional/mouse só mira
@@ -465,7 +475,7 @@ export class Match {
         c.vel.z += (mv.z * max - c.vel.z) * Math.min(1, dt * 14);
       }
     } else if (c.ai) {
-      const plan = this.state === 'rally' ? c.ai.think(this.ball, this.simT, this.comps[other(c.i)].pos.x) : null;
+      const plan = this.state === 'rally' ? c.ai.think(this.ball, this.simT, this.comps[other(c.i)].pos.x, c.pos.x) : null;
       if (plan) {
         tx = plan.bodyX; tz = c.sign * plan.bodyZ;
         if (!plan.swingStarted && this.simT >= plan.contactT - 0.16) {
@@ -525,16 +535,7 @@ export class Match {
   // ------------------------------------------------------------------ rebatida
   /** Geometria da zona de rebatida com o corpo em (bodyX, bodyZ). Devolve o quanto o atleta está esticado (0..1) ou null. */
   private zone(c: Comp, bodyX: number, bodyZ: number, b: V3, v: V3): number | null {
-    const za = b.z * c.sign, body = bodyZ * c.sign;
-    if (za > body + 0.22) return null; // passou
-    const dxl = (b.x - bodyX) * c.right;
-    const r = c.reach();
-    if (dxl < -(r - 0.08) || dxl > r + 0.22) return null;
-    if (za < body - 0.9 || b.y < TABLE.H - 0.22 || b.y > TABLE.H + 1.15) return null;
-    const ready = v.y < 0 || za >= body - 0.4 || b.y > TABLE.H + 0.42;
-    if (!ready) return null;
-    const ideal = dxl > 0.2 ? FH_OFFSET : BH_OFFSET;
-    return Math.min(1, Math.abs(dxl - ideal) / (r * 0.8));
+    return zoneCheck(c.sign, c.right, c.reach(), bodyX, bodyZ, b, v);
   }
 
   private tryHit(c: Comp) {
@@ -554,7 +555,7 @@ export class Match {
     const bodyX = best.x - c.right * (fh ? FH_OFFSET : BH_OFFSET);
     const bodyZ = Math.max(TABLE.HL + 0.16, best.za + 0.32);
     // tempo de reação do atleta antes de sair andando (como a CPU)
-    const go = this.simT + 0.16 - 0.08 * a01(c.attrs.reflexo);
+    const go = this.simT + AUTO_MOVE.react - 0.08 * a01(c.attrs.reflexo) + speedDelay(Math.hypot(this.ball.v.x, this.ball.v.y, this.ball.v.z));
     const plan: NonNullable<Comp['hplan']> = { bodyX, bodyZ, fh, hitT: this.simT + best.t, hit: { x: best.x, y: best.y, z: best.za * c.sign }, go };
     // quando a bola entra de fato na zona com o corpo no lugar planejado
     let bounced = this.ref.phase === 'receive';
@@ -570,7 +571,7 @@ export class Match {
   }
 
   private hit(c: Comp, stretch: number) {
-    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok';
+    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0;
     if (c.ai) {
       const plan = c.ai.plan;
       type = plan?.shot ?? 'bloqueio';
@@ -587,11 +588,8 @@ export class Match {
       aimX = c.aim.x; aimDepth = c.aim.d;
       if (q) {
         type = q.type;
-        const d = this.simT - q.at;
-        const width = 0.1 + 0.1 * a01(c.attrs.reflexo);
-        timing = Math.max(0.2, Math.min(1, 1 - Math.max(0, Math.abs(d - 0.15) - 0.03) / (width * 1.6)));
-        timingLabel = timing > 0.85 ? 'PERFEITO' : timing > 0.6 ? 'BOM' : d < 0.15 ? 'ATRASADO' : 'ADIANTADO';
-        cls = timing > 0.85 ? 'q-top' : timing > 0.6 ? 'q-ok' : 'q-bad';
+        const tr = humanTiming(this.simT - q.at, c.attrs.reflexo);
+        timing = tr.timing; timingLabel = tr.label; cls = tr.cls; timingMs = tr.ms;
       } else {
         type = 'bloqueio';
         timing = this.world.opts.assist ? 0.5 : 0.3;
@@ -608,9 +606,8 @@ export class Match {
     this.contacts.push({ t: this.simT, i: c.i, type, side: sideNow, b: { ...this.ball.p } });
     c.hplan = null;
     const incomingSpeed = Math.hypot(this.ball.v.x, this.ball.v.y, this.ball.v.z);
-    const bv = this.ball.v;
     const moved = Math.hypot(c.pos.x - c.from.x, c.pos.z - c.from.z);
-    const pressure = Math.min(1, Math.max(0, (Math.hypot(bv.x, bv.y, bv.z) - 7) / 8) * 0.45 + Math.min(1, moved / 1.3) * 0.4 + Math.min(1, Math.abs(topspinOf(this.ball)) / 400) * 0.3 + Math.min(0.35, Math.max(0, this.ref.shots - 8) * 0.02));
+    const pressure = pressureOf(this.ball, moved, this.ref.shots);
     const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure }, c.attrs, this.rand, c.errMul());
     this.ball.v = res.v; this.ball.w = res.w;
     this.ref.hit(c.i);
@@ -653,6 +650,7 @@ export class Match {
     this.longestRally = Math.max(this.longestRally, rally);
     this.smashWinner = !err && this.swings.some((s) => s.i === res.winner && s.type === 'smash');
     w.mode = 'pump'; l.mode = 'miss';
+    for (const c of this.comps) c.ai?.notePoint(res.winner === c.i, this.ref.shots);
     const outcome = this.score.point(res.winner);
     this.updateHudScore();
     const humanWon = w.setup.human;

@@ -42,14 +42,31 @@ export function gauss(rand: () => number) {
 
 const a01 = (v: number) => Math.max(0, Math.min(1, (v - 20) / 79));
 
+/** Backspin (rad/s, medido no contato, depois do quique) que já conta como corte pesado. */
+export const BACKSPIN_HEAVY = 90;
+
+/** Mira lateral máxima (fração da meia-largura da mesa): perto da linha, mas com margem para o erro. */
+export const AIM_X = 0.76;
+
+/** Ajustes de equilíbrio (o simulador scripts/balance.ts varre estes valores). */
+export const TUNE = {
+  errK: 2.8,      // multiplica o erro base de cada golpe (define o tamanho médio do rali)
+  timingK: 0.35,  // erro por timing ruim (quanto o timing separa o jogador bom do casual)
+  pressK: 0.15,   // erro por pressão
+  easySafe: 0.4,  // atacar bola fácil reduz o erro
+  easyPace: 0.45, // ... e aumenta a velocidade
+  topVsBack: 0.4,  // topspin contra corte pesado: precisa de efeito e timing
+  latK: 0.85,     // quanto do erro vira desvio na mesa (o resto sai na altura: rede ou bola alta)
+};
+
 interface Profile { speed: number; top: number; depth: [number, number]; err: number; clear: number }
 
 const PROFILES: Record<ShotType, Profile> = {
-  topspin: { speed: 10.5, top: 260, depth: [0.55, 0.9], err: 0.075, clear: 0.05 },
-  corte: { speed: 5.2, top: -190, depth: [0.3, 0.88], err: 0.055, clear: 0.03 },
-  smash: { speed: 17, top: 60, depth: [0.6, 0.9], err: 0.11, clear: 0.02 },
-  bloqueio: { speed: 6.5, top: 40, depth: [0.45, 0.86], err: 0.06, clear: 0.03 },
-  flick: { speed: 8.2, top: 150, depth: [0.5, 0.88], err: 0.09, clear: 0.04 },
+  topspin: { speed: 10.5, top: 260, depth: [0.55, 0.86], err: 0.075, clear: 0.05 },
+  corte: { speed: 5.2, top: -190, depth: [0.3, 0.84], err: 0.055, clear: 0.03 },
+  smash: { speed: 17, top: 60, depth: [0.6, 0.86], err: 0.11, clear: 0.02 },
+  bloqueio: { speed: 6.5, top: 40, depth: [0.45, 0.84], err: 0.06, clear: 0.03 },
+  flick: { speed: 8.2, top: 150, depth: [0.5, 0.84], err: 0.09, clear: 0.04 },
 };
 
 /**
@@ -67,23 +84,38 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
   // alvo
   const depthT = (intent.aimDepth + 1) / 2;
   let tz = fwd * (TABLE.HL * (prof.depth[0] + (prof.depth[1] - prof.depth[0]) * depthT));
-  let tx = right * intent.aimX * TABLE.HW * 0.82;
+  let tx = right * intent.aimX * TABLE.HW * AIM_X;
 
   // risco
-  let err = prof.err;
-  err += (1 - intent.timing) * 0.2;
+  const za = Math.abs(ball.p.z);
+  const overTable = za < TABLE.HL - 0.05;          // bola curta: contato em cima da mesa
+  const longBall = za > TABLE.HL + 0.3;
+  const press = intent.pressure ?? 0;
+  // bola "atacável": alta, lenta e sem pressão. Quem ataca bola fácil ganha velocidade e segurança (iniciativa).
+  // (sem pressão = a bola veio no corpo, sem obrigar a correr: dá para escolher o ângulo)
+  const easy = Math.min(1, Math.max(0, (contactH - 0.1) / 0.3)) * 0.35 + Math.min(1, Math.max(0, (9.5 - inSpeed) / 5)) * 0.35 + (1 - press) * 0.3;
+  const attacking = intent.type === 'topspin' || intent.type === 'smash' || intent.type === 'flick';
+  let err = prof.err * TUNE.errK;
+  err += (1 - intent.timing) * TUNE.timingK;
   err += intent.stretch * intent.stretch * 0.12;
   err *= 1.25 - 0.55 * a01(attrs.controle);
-  let biasDepth = 0;   // + = longa demais, - = curta / rede
   let biasLift = 0;
   const heavyTop = Math.max(0, incomingTop) / 300;
-  const heavyBack = Math.max(0, -incomingTop) / 300;
+  // o quique tira boa parte do backspin (um corte de -200 rad/s chega com -50 a -80): escala própria
+  const heavyBack = Math.min(1.2, Math.max(0, -incomingTop) / BACKSPIN_HEAVY);
+  // contra-golpes: cada golpe tem a bola certa e a bola errada
   switch (intent.type) {
     case 'corte':
-      err += heavyTop * 0.1;               // cortar bola com topspin: sobe
-      biasLift += heavyTop * 0.6;
+      {
+        // cortar topspin pesado perto da mesa: a bola sobe. Longe da mesa (o jogo do defensor) a bola já caiu e perdeu força.
+        const near = Math.max(0.3, Math.min(1, 1 - (za - TABLE.HL - 0.3) / 0.9));
+        err += heavyTop * 0.12 * near;
+        biasLift += heavyTop * 0.6 * near;
+      }
+      if (heavyBack > 0.3) err *= 0.85;    // corte contra corte: seguro
       break;
     case 'bloqueio':
+      err *= 1 - 0.45 * Math.min(1, heavyTop) * intent.timing; // bloquear topspin com bom timing: seguro
       biasLift += heavyTop * 0.5 * (1 - intent.timing * 0.6);
       biasLift -= heavyBack * 0.8;         // bloquear backspin: cai na rede
       err += heavyBack * 0.12;
@@ -93,21 +125,32 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
       err += heavyBack * 0.15;
       break;
     case 'topspin':
-      err += heavyBack * 0.06 * (1 - a01(attrs.efeito));
+      err += heavyBack * TUNE.topVsBack * (1 - 0.5 * a01(attrs.efeito)); // levantar corte pesado exige efeito
+      biasLift -= heavyBack * 0.6 * (1 - intent.timing);                   // ... e timing, senão vai na rede
       if (contactH < 0) err += -contactH * 0.4;
+      if (overTable) err += 0.04;          // topspin em bola curta: sem espaço para o braço
       break;
     case 'flick':
       err += Math.max(0, inSpeed - 7) * 0.02;
+      if (overTable) err *= 0.7;           // o flick é o golpe da bola curta
+      else err += heavyBack * TUNE.topVsBack * 0.6 * (1 - 0.5 * a01(attrs.efeito)); // em bola longa com corte, é um topspin pior
+      if (longBall) err += 0.09;
       break;
   }
+  if (attacking) err *= 1 - TUNE.easySafe * easy;
   err *= errMul;
-  // a pressão vale para todos (inclusive a CPU mais forte): é o que decide os ralis longos
-  err += (intent.pressure ?? 0) * 0.09 * (1.25 - 0.6 * a01(attrs.reflexo));
-  tx += gauss(rand) * err * 1.1;
-  tz += fwd * (gauss(rand) * err * 0.9 + biasDepth);
+  // a pressão vale para todos (inclusive a CPU mais forte): bola rápida, com efeito, corrida e rali longo
+  err += press * TUNE.pressK * (1.25 - 0.6 * a01(attrs.reflexo));
+  // efeito lateral que chegou: a bola "sai de lado" da raquete se o timing não compensar
+  const driftX = ball.w.y / 250 * 0.22 * (1 - 0.6 * intent.timing) * (intent.type === 'bloqueio' ? 1.3 : 1) * (1.2 - 0.6 * a01(attrs.efeito));
+  tx += gauss(rand) * err * TUNE.latK + driftX;
+  tz += fwd * (gauss(rand) * err * TUNE.latK * 0.85);
 
   // velocidade e spin
-  const pace = prof.speed * (0.72 + 0.45 * a01(attrs.forca)) * (0.85 + 0.15 * intent.timing);
+  let pace = prof.speed * (0.72 + 0.45 * a01(attrs.forca)) * (0.85 + 0.15 * intent.timing);
+  if (attacking) pace *= 1 + TUNE.easyPace * easy - 0.12 * press;          // iniciativa
+  if (intent.type === 'bloqueio') pace = (2.6 + 0.4 * inSpeed) * (0.85 + 0.15 * intent.timing); // bloqueio devolve a força que veio
+  if (intent.type === 'flick' && overTable) pace *= 1.12;
   const top = prof.top * (0.6 + 0.6 * a01(attrs.efeito)) * (intent.type === 'bloqueio' ? 1 : 0.8 + 0.2 * intent.timing);
   const side = intent.type === 'topspin' ? intent.aimX * 40 : 0;
   const dir = { x: tx - ball.p.x, y: 0, z: tz - ball.p.z };
@@ -137,7 +180,7 @@ export function aimPoint(hitter: Pid, type: ShotType | ServeType, aimX: number, 
     return { x: right * aimX * TABLE.HW * 0.75, z: fwd * TABLE.HL * depth };
   }
   const prof = PROFILES[type];
-  return { x: right * aimX * TABLE.HW * 0.82, z: fwd * TABLE.HL * (prof.depth[0] + (prof.depth[1] - prof.depth[0]) * t) };
+  return { x: right * aimX * TABLE.HW * AIM_X, z: fwd * TABLE.HL * (prof.depth[0] + (prof.depth[1] - prof.depth[0]) * t) };
 }
 
 export interface ServeIntent { type: ServeType; aimX: number; aimDepth: number; timing: number }
