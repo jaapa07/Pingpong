@@ -192,8 +192,13 @@ table.keys td { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .callout.good { color: var(--gold); }
 .callout.bad { color: #ff7070; }
 .callout.info { color: #fff; font-size: clamp(30px, 5vw, 60px); }
-.subcall { position: absolute; left: 50%; top: calc(24% + clamp(30px, 5vw, 56px)); transform: translateX(-50%); font-size: clamp(17px, 2.3vw, 24px); color: #fff; text-shadow: 0 2px 10px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+.subcall { position: absolute; left: 50%; top: calc(24% + clamp(30px, 5vw, 56px)); transform: translateX(-50%); font-size: clamp(16px, 2.2vw, 23px); color: #fff; text-shadow: 0 2px 10px #000; opacity: 0; transition: opacity 0.2s; width: max-content; max-width: min(92vw, 760px); text-align: center; }
 .subcall.show { opacity: 1; }
+.oppshot { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); display: flex; gap: 10px; align-items: baseline; background: rgba(8,8,14,0.72); border-radius: 999px; padding: 4px 14px; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+.oppshot.show { opacity: 1; }
+.oppshot b { font: 400 20px/1.1 'Anton', sans-serif; letter-spacing: 0.5px; }
+.oppshot i { font-style: normal; font-weight: 900; font-size: 15px; }
+.sp-top { color: #ff8a5b; } .sp-back { color: #6cb6ff; } .sp-side { color: #f5d000; } .sp-flat { color: #ccc; }
 .shotinfo { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 22%; display: grid; justify-items: end; opacity: 0; transition: opacity 0.2s; text-shadow: 0 2px 8px #000; }
 .shotinfo.show { opacity: 1; }
 .shotinfo b { font: 400 32px/1 'Anton', sans-serif; }
@@ -227,6 +232,8 @@ table.keys td { padding: 7px 0; border-bottom: 1px solid var(--line); }
   .sb-pts { font-size: 19px; }
   .meter { height: 130px; bottom: 34%; right: 20%; }
   .shotinfo { bottom: auto; top: 30%; }
+  .oppshot { top: calc(max(10px, env(safe-area-inset-top)) + 76px); padding: 3px 12px; }
+  .oppshot b { font-size: 16px; } .oppshot i { font-size: 13px; }
   /* entre o direcional e os botões, longe do placar */
   .hint { bottom: max(10px, env(safe-area-inset-bottom)); font-size: 14px; padding: 5px 12px; max-width: calc(100vw - 2 * (max(14px, env(safe-area-inset-left)) + 168px)); }
   .screens { place-items: start center; padding-top: max(10px, env(safe-area-inset-top)); }

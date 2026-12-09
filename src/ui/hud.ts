@@ -18,6 +18,8 @@ export class Hud {
   private call = el('div', 'callout');
   private sub = el('div', 'subcall');
   private shot = el('div', 'shotinfo');
+  private opp = el('div', 'oppshot');
+  private oppTimer = 0;
   private meter = el('div', 'meter hidden', '<div class="meter-fill"></div><div class="meter-ideal"></div><span>SAQUE</span>');
   private hint = el('div', 'hint');
   private stats = el('div', 'rally');
@@ -35,7 +37,7 @@ export class Hud {
     }
     this.pauseBtn.setAttribute('aria-label', 'Pausar');
     this.pauseBtn.addEventListener('click', () => this.onPause?.());
-    this.root.append(this.board, this.call, this.sub, this.shot, this.meter, this.hint, this.stats, this.touch, this.pauseBtn);
+    this.root.append(this.board, this.call, this.sub, this.shot, this.opp, this.meter, this.hint, this.stats, this.touch, this.pauseBtn);
     parent.append(this.root);
     this.buildTouch();
     addEventListener('pointerdown', this.onAnyPointer);
@@ -117,6 +119,14 @@ export class Hud {
     this.shotTimer = 1.6;
   }
 
+  /** Golpe que vem do adversário: nome e efeito (com ícone e texto, para quem não distingue as cores do rastro). */
+  oppShot(label: string, spin: string, kind: 'top' | 'back' | 'side' | 'flat') {
+    const ico = kind === 'top' ? '↻' : kind === 'back' ? '↺' : kind === 'side' ? '⟲' : '•';
+    this.opp.innerHTML = `<b>${esc(label)}</b><i class="sp-${kind}">${ico} ${esc(spin)}</i>`;
+    this.opp.className = 'oppshot show';
+    this.oppTimer = 1.3;
+  }
+
   serveMeter(on: boolean, value = 0, ideal = 0.6) {
     this.meter.classList.toggle('hidden', !on);
     if (!on) return;
@@ -130,5 +140,6 @@ export class Hud {
   update(dt: number) {
     if (this.callTimer > 0) { this.callTimer -= dt; if (this.callTimer <= 0) { this.call.classList.remove('show'); this.sub.classList.remove('show'); } }
     if (this.shotTimer > 0) { this.shotTimer -= dt; if (this.shotTimer <= 0) this.shot.classList.remove('show'); }
+    if (this.oppTimer > 0) { this.oppTimer -= dt; if (this.oppTimer <= 0) this.opp.classList.remove('show'); }
   }
 }

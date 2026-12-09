@@ -32,6 +32,8 @@ export interface ShotResult {
   quality: number;   // 0..1 (para a interface)
   risk: number;      // erro aplicado (para a interface)
   speedKmh: number;
+  /** Principal causa de erro deste golpe ('timing' = o timing foi o maior fator; '' = nada relevante). */
+  cause: string;
 }
 
 /** Normal aproximada (Box–Muller). */
@@ -96,8 +98,13 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
   const easy = Math.min(1, Math.max(0, (contactH - 0.1) / 0.3)) * 0.35 + Math.min(1, Math.max(0, (9.5 - inSpeed) / 5)) * 0.35 + (1 - press) * 0.3;
   const attacking = intent.type === 'topspin' || intent.type === 'smash' || intent.type === 'flick';
   let err = prof.err * TUNE.errK;
+  // causas do erro, para explicar ao jogador por que a bola saiu
+  const causes: [number, string][] = [];
+  const why = (w: number, msg: string) => { if (w > 0) causes.push([w, msg]); };
   err += (1 - intent.timing) * TUNE.timingK;
+  why((1 - intent.timing) * TUNE.timingK, 'timing');
   err += intent.stretch * intent.stretch * 0.12;
+  why(intent.stretch * intent.stretch * 0.12, 'Chegou esticado na bola');
   err *= 1.25 - 0.55 * a01(attrs.controle);
   let biasLift = 0;
   const heavyTop = Math.max(0, incomingTop) / 300;
@@ -111,6 +118,7 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
         const near = Math.max(0.3, Math.min(1, 1 - (za - TABLE.HL - 0.3) / 0.9));
         err += heavyTop * 0.12 * near;
         biasLift += heavyTop * 0.6 * near;
+        why(heavyTop * 0.3 * near, 'Corte em topspin pesado perto da mesa: a bola sobe');
       }
       if (heavyBack > 0.3) err *= 0.85;    // corte contra corte: seguro
       break;
@@ -119,30 +127,36 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
       biasLift += heavyTop * 0.5 * (1 - intent.timing * 0.6);
       biasLift -= heavyBack * 0.8;         // bloquear backspin: cai na rede
       err += heavyBack * 0.12;
+      why(heavyBack * 0.36, 'Bloqueio em bola cortada cai na rede: use topspin ou corte');
       break;
     case 'smash':
-      if (contactH < 0.22) { err += (0.22 - contactH) * 1.3; biasLift -= (0.22 - contactH) * 3; }
+      if (contactH < 0.22) { err += (0.22 - contactH) * 1.3; biasLift -= (0.22 - contactH) * 3; why((0.22 - contactH) * 2.2, 'Smash em bola baixa: espere a bola subir'); }
       err += heavyBack * 0.15;
+      why(heavyBack * 0.15, 'Smash em bola cortada é arriscado');
       break;
     case 'topspin':
       err += heavyBack * TUNE.topVsBack * (1 - 0.5 * a01(attrs.efeito)); // levantar corte pesado exige efeito
       biasLift -= heavyBack * 0.6 * (1 - intent.timing);                   // ... e timing, senão vai na rede
-      if (contactH < 0) err += -contactH * 0.4;
-      if (overTable) err += 0.04;          // topspin em bola curta: sem espaço para o braço
+      why(heavyBack * TUNE.topVsBack * (1 - 0.5 * a01(attrs.efeito)) + heavyBack * 0.18 * (1 - intent.timing), 'Topspin em corte pesado: precisa de bom timing e efeito');
+      if (contactH < 0) { err += -contactH * 0.4; why(-contactH * 0.4, 'Bola baixa demais para o topspin'); }
+      if (overTable) { err += 0.04; why(0.04, 'Topspin em bola curta: use o flick'); } // sem espaço para o braço
       break;
     case 'flick':
       err += Math.max(0, inSpeed - 7) * 0.02;
+      why(Math.max(0, inSpeed - 7) * 0.02, 'Flick em bola rápida: bloqueie ou use topspin');
       if (overTable) err *= 0.7;           // o flick é o golpe da bola curta
-      else err += heavyBack * TUNE.topVsBack * 0.6 * (1 - 0.5 * a01(attrs.efeito)); // em bola longa com corte, é um topspin pior
-      if (longBall) err += 0.09;
+      else { err += heavyBack * TUNE.topVsBack * 0.6 * (1 - 0.5 * a01(attrs.efeito)); why(heavyBack * 0.2, 'Flick em bola longa com corte: use o topspin'); } // um topspin pior
+      if (longBall) { err += 0.09; why(0.09, 'Flick em bola longa: use o topspin'); }
       break;
   }
   if (attacking) err *= 1 - TUNE.easySafe * easy;
   err *= errMul;
   // a pressão vale para todos (inclusive a CPU mais forte): bola rápida, com efeito, corrida e rali longo
   err += press * TUNE.pressK * (1.25 - 0.6 * a01(attrs.reflexo));
+  why(press * TUNE.pressK * (1.25 - 0.6 * a01(attrs.reflexo)), 'Sob pressão: bola rápida, com efeito ou você correu muito');
   // efeito lateral que chegou: a bola "sai de lado" da raquete se o timing não compensar
   const driftX = ball.w.y / 250 * 0.22 * (1 - 0.6 * intent.timing) * (intent.type === 'bloqueio' ? 1.3 : 1) * (1.2 - 0.6 * a01(attrs.efeito));
+  why(Math.abs(driftX) * 0.8, 'O efeito lateral desviou a bola');
   tx += gauss(rand) * err * TUNE.latK + driftX;
   tz += fwd * (gauss(rand) * err * TUNE.latK * 0.85);
 
@@ -168,7 +182,9 @@ export function planShot(ball: Ball, hitter: Pid, intent: ShotIntent, attrs: Att
   const speedKmh = Math.hypot(v.x, v.y, v.z) * 3.6;
   const quality = Math.max(0, Math.min(1, 1 - err * 3));
   shotDebug.last = { type: intent.type, timing: +intent.timing.toFixed(2), stretch: +intent.stretch.toFixed(2), err: +err.toFixed(3), from: [+ball.p.x.toFixed(2), +(ball.p.y - TABLE.H).toFixed(2), +ball.p.z.toFixed(2)], tgt: [+tx.toFixed(2), +tz.toFixed(2)], inTop: Math.round(incomingTop), lift: +lift.toFixed(2) };
-  return { v, w, quality, risk: err, speedKmh };
+  causes.sort((a, b) => b[0] - a[0]);
+  const cause = causes.length && causes[0][0] > 0.025 ? causes[0][1] : '';
+  return { v, w, quality, risk: err, speedKmh, cause };
 }
 
 /** Ponto da mesa adversária para onde a mira aponta (sem o erro do golpe). Usado pelo marcador de mira. */
@@ -201,5 +217,5 @@ export function planServe(p: V3, server: Pid, intent: ServeIntent, attrs: Attrs,
   const w = spinFor({ x: tx - p.x, y: 0, z: tz - p.z }, top * sp, side * sp * right);
   const { v } = solveServe(p, tx, tz, w, speedK * (0.85 + 0.3 * a01(attrs.forca)));
   v.y += gauss(rand) * err * 0.25;
-  return { v, w, quality: 1 - err * 4, risk: err, speedKmh: Math.hypot(v.x, v.y, v.z) * 3.6 };
+  return { v, w, quality: 1 - err * 4, risk: err, speedKmh: Math.hypot(v.x, v.y, v.z) * 3.6, cause: intent.timing < 0.6 ? 'timing' : '' };
 }

@@ -15,7 +15,7 @@ import { AiBrain, BH_OFFSET, FH_OFFSET, predictContact } from './ai';
 import { AUTO_MOVE, speedDelay, humanTiming, IDEAL_LEAD, MANUAL_SPEED, pressureOf, reachOf, zoneCheck } from './rally';
 import { simulate, solveShot, spinFor, stepBall, TABLE, topspinOf, type Ball, type BallEvent, type V3 } from './physics';
 import { MatchScore, other, Referee, type Pid, type RallyResult } from './rules';
-import { aimPoint, planServe, planShot, SERVE_LABEL, SHOT_LABEL, type ServeType, type ShotType } from './shots';
+import { aimPoint, BACKSPIN_HEAVY, planServe, planShot, SERVE_LABEL, SHOT_LABEL, type ServeType, type ShotType } from './shots';
 
 export type MatchMode = 'exibicao' | 'carreira' | 'dois' | 'treino';
 
@@ -52,6 +52,8 @@ class Comp {
   stats = newStats();
   attrs: Attrs;
   serveType: ServeType = 'curto';
+  /** Por que o último golpe deste atleta pode ter saído (mostrado quando o humano perde o ponto). */
+  lastWhy = '';
   /** Plano do humano: para onde ir (movimento automático) e quando a bola chega na zona de rebatida. */
   /** Onde o atleta estava quando o adversário bateu (para medir o quanto precisou correr). */
   from = { x: 0, z: 0 };
@@ -332,7 +334,7 @@ export class Match {
     this.world.fx.clearTrail();
     this.world.fx.marker.visible = false;
     this.rec = []; this.swings = []; this.contacts = [];
-    for (const c of this.comps) c.hplan = null;
+    for (const c of this.comps) { c.hplan = null; c.lastWhy = ''; }
     const srv = this.comps[this.score.server()];
     srv.mode = 'serve';
     srv.pos.z = srv.sign * (TABLE.HL + 0.35);
@@ -379,6 +381,8 @@ export class Match {
     Audio.play('hit_pop', { vol: 0.8, rate: 1.05 });
     this.setState('rally');
     this.hud.setHint('');
+    c.lastWhy = c.setup.human && timing < 0.55 ? 'Saque: aperte quando a bola cair na faixa amarela' : '';
+    this.oppChip(c, SERVE_LABEL[intent.type]);
     if (c.setup.human) this.hud.shotInfo(SERVE_LABEL[intent.type], timing > 0.85 ? 'PERFEITO' : timing > 0.55 ? 'BOM' : 'FRACO', res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, timing > 0.85 ? 'q-top' : timing > 0.55 ? 'q-ok' : 'q-bad');
     this.afterStrike(c);
   }
@@ -521,7 +525,7 @@ export class Match {
       Audio.play('net', { vol: e.cord ? 0.5 : 0.9 });
       this.venue.netHit(e.cord ? 0.4 : 1);
       this.ref.net();
-      if (e.cord) this.hud.callout('FITA!', 'info', 0.8);
+      if (e.cord) { this.hud.callout('FITA!', 'info', 0.8); Audio.play('crowd_ooh', { vol: 0.45 }); }
       const recv = this.comps[other(this.ref.hitter)];
       if (recv.setup.human) this.planHuman(recv);
       else recv.ai?.reread(this.simT);
@@ -571,7 +575,7 @@ export class Match {
   }
 
   private hit(c: Comp, stretch: number) {
-    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0;
+    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0, autoBlock = false;
     if (c.ai) {
       const plan = c.ai.plan;
       type = plan?.shot ?? 'bloqueio';
@@ -594,6 +598,7 @@ export class Match {
         type = 'bloqueio';
         timing = this.world.opts.assist ? 0.5 : 0.3;
         timingLabel = 'AUTOMÁTICO';
+        autoBlock = true;
         cls = 'q-bad';
         const side: 1 | -1 = c.hplan ? (c.hplan.fh ? 1 : -1) : (this.ball.p.x - c.pos.x) * c.right > 0.2 ? 1 : -1;
         c.view.startSwing('bloqueio', side, 0.24);
@@ -610,6 +615,12 @@ export class Match {
     const pressure = pressureOf(this.ball, moved, this.ref.shots);
     const res = planShot(this.ball, c.i, { type, aimX, aimDepth, timing, stretch, pressure }, c.attrs, this.rand, c.errMul());
     this.ball.v = res.v; this.ball.w = res.w;
+    if (c.setup.human) {
+      c.lastWhy = autoBlock ? 'Sem golpe: o atleta só bloqueou (aperte um golpe antes da bola chegar)'
+        : res.cause === 'timing' ? `${timingMs < 0 ? 'Atrasado' : 'Adiantado'} ${Math.abs(timingMs)} ms: aperte quando o anel fechar`
+        : res.cause;
+    }
+    this.oppChip(c, SHOT_LABEL[type]);
     this.ref.hit(c.i);
     c.stats.shots++;
     c.stats.topSpeed = Math.max(c.stats.topSpeed, res.speedKmh);
@@ -619,7 +630,8 @@ export class Match {
     fx.burst(this.tmp, type === 'smash' ? 26 : 10, type === 'smash' ? 2.5 : 1.2, type === 'smash' ? 0xffc400 : 0xfff0d0);
     const pan = this.ball.p.x / 2;
     if (type === 'smash') { Audio.play(`hit_power${(Math.random() * 2) | 0}`, { vol: 0.9, rate: 1.5, pan }); this.world.rig.shake(0.05); }
-    else Audio.play('hit_pop', { vol: 0.55 + Math.min(0.4, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.15 + (type === 'corte' ? -0.08 : 0), pan });
+    else if (type === 'bloqueio' || type === 'corte') Audio.play(`hit_flat${(Math.random() * 3) | 0}`, { vol: 0.5 + Math.min(0.35, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.1, pan });
+    else Audio.play('hit_pop', { vol: 0.55 + Math.min(0.4, incomingSpeed / 25), rate: 0.95 + Math.random() * 0.15, pan });
     if (c.setup.human) vibrate(type === 'smash' ? 28 : 14);
     if (type === 'smash' || (c.setup.human && timing > 0.85)) this.hitStop = type === 'smash' ? 0.07 : 0.045;
     if (c.setup.human && timing > 0.85 && type !== 'smash') fx.burst(this.tmp, 14, 1.6, 0xffd400);
@@ -628,6 +640,16 @@ export class Match {
     this.hud.setRally(this.ref.shots >= 4 ? `Rali ${this.ref.shots}` : '');
     if (this.ref.shots >= 8) this.venue.crowd?.cheer(Math.min(0.5, this.ref.shots * 0.03));
     this.afterStrike(c);
+  }
+
+  /** Etiqueta do golpe que vem do adversário (tipo e efeito em texto: não depende só da cor do rastro). */
+  private oppChip(hitter: Comp, label: string) {
+    const recv = this.comps[other(hitter.i)];
+    if (!recv.setup.human || this.twoPlayers || this.setup.mode === 'treino') return;
+    const top = topspinOf(this.ball), side = Math.abs(this.ball.w.y);
+    const spin = top > 150 ? ['TOPSPIN FORTE', 'top'] : top < -BACKSPIN_HEAVY * 0.9 ? ['CORTE PESADO', 'back'] : top < -BACKSPIN_HEAVY * 0.35 ? ['CORTE', 'back']
+      : side > 120 ? ['EFEITO LATERAL', 'side'] : top > 40 ? ['TOPSPIN', 'top'] : ['SEM EFEITO', 'flat'];
+    this.hud.oppShot(label, spin[0], spin[1] as 'top' | 'back' | 'side' | 'flat');
   }
 
   // ------------------------------------------------------------------ fim do rali
@@ -656,7 +678,14 @@ export class Match {
     const humanWon = w.setup.human;
     const anyHuman = w.setup.human || l.setup.human;
     const kind = !anyHuman || this.twoPlayers ? 'info' : humanWon ? 'good' : 'bad';
-    this.hud.callout(res.reason.toUpperCase(), kind, 1.4, `Ponto ${w.name}`);
+    let sub = `Ponto ${w.name}`;
+    if (l.setup.human && this.setup.mode !== 'treino') {
+      if (err && l.lastWhy) sub = l.lastWhy;
+      else if (!err && res.reason !== 'Ace') sub = `Ponto ${w.name}: a bola passou fora do seu alcance`;
+      else if (res.reason === 'Ace') sub = 'Ace: leia o saque pela etiqueta no alto da tela';
+    }
+    this.hud.callout(res.reason.toUpperCase(), kind, sub === `Ponto ${w.name}` ? 1.4 : 2.4, sub);
+    if (err && rally >= 10) Audio.play('crowd_ooh', { vol: 0.5 });
     const crowdLevel = Math.min(1, 0.25 + rally * 0.07 + (this.smashWinner ? 0.3 : 0));
     this.venue.crowd?.cheer(crowdLevel * this.setup.arena.crowd + 0.2);
     if (rally >= 8 || this.smashWinner) Audio.play('crowd_cheer', { vol: 0.5 + crowdLevel * 0.4 });

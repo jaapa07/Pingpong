@@ -549,8 +549,19 @@ export class Screens {
             <li><b>Corte</b> é seguro contra backspin e saque curto. Rastro azul. Cortar uma bola com muito topspin faz ela subir.</li>
             <li><b>Smash</b> só funciona com a bola alta. Bola baixa vai para a rede ou para fora.</li>
             <li><b>Bloqueio</b> automático acontece se você não apertar nada: fraco, mas devolve.</li>
+            <li><b>Iniciativa:</b> bola alta, lenta ou que veio no seu corpo é "de graça": ataque com ângulo. Bola mole no meio da mesa, o adversário também ataca.</li>
+            <li>Sem mexer na direção, a mira vai para o lado aberto (longe do adversário).</li>
             <li>No modo Manual, bater no limite do alcance aumenta o erro. Posicione-se antes.</li>
           </ul>
+          <h3>Qual golpe usar</h3>
+          <table class="keys"><tbody>
+            <tr><th>Vem topspin ↻</th><td><b>Bloqueio</b> com bom timing é seguro e devolve a força. Topspin também. Corte perto da mesa: a bola sobe.</td></tr>
+            <tr><th>Vem corte ↺</th><td><b>Corte</b> é seguro. Topspin exige bom timing e efeito, senão vai na rede. Bloqueio e smash erram.</td></tr>
+            <tr><th>Bola curta</th><td><b>Flick</b> (o golpe da bola em cima da mesa) ou corte. Topspin fica sem espaço.</td></tr>
+            <tr><th>Bola alta</th><td><b>Smash</b>.</td></tr>
+            <tr><th>Efeito lateral ⟲</th><td>A bola sai de lado da raquete: timing bom compensa.</td></tr>
+          </tbody></table>
+          <p class="small">A etiqueta no alto da tela mostra o golpe e o efeito que vêm do adversário. Quando você perde um ponto por erro, a linha embaixo do placar explica o motivo.</p>
           <h3>Regras</h3>
           <ul class="tips">
             <li>Game até 11 com 2 de vantagem. Partidas em melhor de 1, 3, 5 ou 7.</li>
