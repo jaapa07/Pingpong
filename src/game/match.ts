@@ -20,11 +20,26 @@ import { aimPoint, BACKSPIN_HEAVY, planServe, planShot, SERVE_LABEL, SHOT_LABEL,
 export type MatchMode = 'exibicao' | 'carreira' | 'dois' | 'treino';
 
 export interface PlayerSetup { athlete: Athlete; human: boolean; diff: Difficulty }
-export interface MatchSetup { mode: MatchMode; players: [PlayerSetup, PlayerSetup]; arena: Arena; bestOf: number; title: string }
+export interface MatchSetup { mode: MatchMode; players: [PlayerSetup, PlayerSetup]; arena: Arena; bestOf: number; title: string; lesson?: boolean }
+
+/** Tutorial: cada etapa diz que bola a máquina joga e o que conta como acerto. */
+interface LessonStep { title: string; text: (touch: boolean) => string; need: number; top: number; pace: number; ok: (h: { type: ShotType; timing: number; inTarget: boolean }) => boolean }
+const LESSON: LessonStep[] = [
+  { title: 'Devolva a bola', need: 3, top: 180, pace: 6.5, ok: () => true,
+    text: (t) => `O atleta corre sozinho. ${t ? 'Toque em TOP' : 'Clique ou aperte J/Espaço'} quando a bola chegar perto e devolva para o outro lado.` },
+  { title: 'Acerte o tempo', need: 2, top: 180, pace: 7, ok: (h) => h.timing > 0.6,
+    text: () => 'Bata quando o anel em volta da bola fechar: o tempo BOM ou PERFEITO deixa a bola mais firme.' },
+  { title: 'Bola cortada pede topspin', need: 2, top: -200, pace: 5.5, ok: (h) => h.type === 'topspin' || h.type === 'corte',
+    text: (t) => `O rastro azul é corte (backspin). Responda com topspin bem no tempo ou com corte (${t ? 'botão CORTE' : 'clique direito ou K'}).` },
+  { title: 'Mire no alvo amarelo', need: 2, top: 200, pace: 6.5, ok: (h) => h.inTarget,
+    text: (t) => t ? 'Segure o analógico para a direção do alvo antes de bater.' : 'Aponte o mouse (ou segure as setas) para onde quer jogar. O alvo azul mostra a sua mira.' },
+];
+const LESSON_KEY = 'mesa-de-ouro:tutorial';
+export const lessonDone = () => { try { return localStorage.getItem(LESSON_KEY) === '1'; } catch { return false; } };
 export interface PlayerStats { points: number; winners: number; errors: number; aces: number; topSpeed: number; shots: number }
 export interface MatchResult {
   winner: Pid; games: [number, number]; history: [number, number][]; stats: [PlayerStats, PlayerStats];
-  longestRally: number; quit?: boolean; training?: { score: number; best: number; hits: number };
+  longestRally: number; quit?: boolean; training?: { score: number; best: number; hits: number }; lesson?: boolean;
 }
 export interface World { scene: THREE.Scene; rig: CameraRig; fx: Fx; opts: Options; hudRoot: HTMLElement }
 
@@ -102,6 +117,7 @@ export class Match {
   private replaySwing = 0;
   private replayContact = 0;
   private machine: THREE.Group | null = null;
+  private lesson = { step: 0, count: 0, type: 'topspin' as ShotType, timing: 0 };
   private training = { score: 0, combo: 1, hits: 0, time: 60, target: { x: 0, z: 0 }, marker: null as THREE.Mesh | null, best: 0, next: 0 };
   private evs: BallEvent[] = [];
   private contacts: { t: number; i: Pid; type: ShotType | 'saque'; side: 1 | -1; b: V3 }[] = [];
@@ -136,7 +152,8 @@ export class Match {
     if (setup.mode !== 'treino') {
       this.hud.callout(setup.title.toUpperCase(), 'info', 2.4, `${a0.name}  x  ${a1.name}  ·  melhor de ${setup.bestOf}`);
       Audio.play('vo_ready');
-    } else this.hud.callout('TREINO', 'info', 2, 'Acerte o alvo amarelo do outro lado. 60 segundos.');
+    } else if (setup.lesson) this.hud.callout('TUTORIAL', 'info', 2, '4 etapas curtas: siga as instruções');
+    else this.hud.callout('TREINO', 'info', 2, 'Acerte o alvo amarelo do outro lado. 60 segundos.');
   }
 
   onPause: (() => void) | null = null;
@@ -636,7 +653,7 @@ export class Match {
     if (this.world.opts.shake && (type === 'smash' || (c.setup.human && timing > 0.85))) this.hitStop = type === 'smash' ? 0.07 : 0.045;
     if (c.setup.human && timing > 0.85 && type !== 'smash') fx.burst(this.tmp, 14, 1.6, 0xffd400);
     if (c.setup.human) this.hud.shotInfo(SHOT_LABEL[type], timingLabel, res.speedKmh, Math.hypot(res.w.x, res.w.y, res.w.z) * 9.55, cls);
-    if (this.setup.mode === 'treino') { this.training.hits++; }
+    if (this.setup.mode === 'treino') { this.training.hits++; this.lesson.type = type; this.lesson.timing = autoBlock ? 0 : timing; }
     this.hud.setRally(this.ref.shots >= 4 ? `Rali ${this.ref.shots}` : '');
     if (this.ref.shots >= 8) this.venue.crowd?.cheer(Math.min(0.5, this.ref.shots * 0.03));
     this.afterStrike(c);
@@ -750,6 +767,7 @@ export class Match {
       stats: [this.comps[0].stats, this.comps[1].stats],
       longestRally: this.longestRally,
     };
+    if (this.setup.lesson) result.lesson = true;
     if (this.setup.mode === 'treino') result.training = { score: this.training.score, best: this.training.best, hits: this.training.hits };
     this.emit(result);
   }
@@ -839,11 +857,13 @@ export class Match {
 
   private launchTrainingBall() {
     const kinds = [260, -200, 0, 300];
-    const top = kinds[(this.rand() * kinds.length) | 0];
+    const step = this.setup.lesson ? LESSON[this.lesson.step] : null;
+    const top = step ? step.top : kinds[(this.rand() * kinds.length) | 0];
     const p = { x: (this.rand() - 0.5) * 0.3, y: TABLE.H + 0.22, z: -TABLE.HL - 0.12 };
-    const tx = (this.rand() * 2 - 1) * 0.55, tz = (0.45 + this.rand() * 0.45) * TABLE.HL;
+    const spread = step ? 0.3 : 0.55;
+    const tx = (this.rand() * 2 - 1) * spread, tz = (0.45 + this.rand() * 0.45) * TABLE.HL;
     const w = spinFor({ x: tx - p.x, y: 0, z: tz - p.z }, top, 0);
-    const pace = top === 300 ? 11 : top < 0 ? 5.5 : 8;
+    const pace = step ? step.pace : top === 300 ? 11 : top < 0 ? 5.5 : 8;
     const { v } = solveShot(p, tx, tz, w, Math.hypot(tx - p.x, tz - p.z) / pace, 0.04);
     this.ball.p = p; this.ball.v = v; this.ball.w = w;
     this.ref.phase = 'rally_opp'; this.ref.hitter = 1; this.ref.shots = 1;
@@ -862,6 +882,7 @@ export class Match {
     if (this.ref.phase === 'rally_opp' && this.ref.hitter === 0) {
       if (e.side === 1) {
         const d = Math.hypot(e.x - t.target.x, e.z - t.target.z);
+        if (this.setup.lesson) { this.lessonHit(d < 0.24); this.ref.phase = 'dead'; this.training.next = this.simT + 0.9; return null; }
         if (d < 0.24) {
           const pts = 100 * t.combo;
           t.score += pts; t.combo = Math.min(8, t.combo + 1);
@@ -881,11 +902,43 @@ export class Match {
     if (this.ref.phase === 'dead') return;
     this.training.combo = 1;
     this.ref.phase = 'dead';
-    this.training.next = this.simT + 0.55;
-    this.hud.callout('ERROU', 'bad', 0.6);
+    this.training.next = this.simT + (this.setup.lesson ? 1.1 : 0.55);
+    this.hud.callout(this.setup.lesson ? 'TENTE DE NOVO' : 'ERROU', 'bad', 0.8);
+  }
+
+  private lessonHit(inTarget: boolean) {
+    const L = this.lesson, step = LESSON[L.step];
+    if (!step) return;
+    if (!step.ok({ type: L.type, timing: L.timing, inTarget })) {
+      this.hud.callout('QUASE', 'info', 0.9, L.step === 1 ? 'Espere o anel fechar' : L.step === 2 ? 'Use topspin ou corte' : L.step === 3 ? 'Mire no alvo amarelo' : '');
+      return;
+    }
+    L.count++;
+    Audio.play('jingle_point', { vol: 0.3, rate: 1.2 });
+    if (inTarget) this.newTarget();
+    if (L.count < step.need) { this.hud.callout('ISSO!', 'good', 0.8); return; }
+    L.step++; L.count = 0;
+    if (L.step >= LESSON.length) {
+      try { localStorage.setItem(LESSON_KEY, '1'); } catch { /* ok */ }
+      this.hud.lesson('');
+      this.hud.callout('TUTORIAL CONCLUÍDO', 'big', 3, 'Agora é com você: carreira ou partida rápida');
+      Audio.play('jingle_win', { vol: 0.5 });
+      this.setState('done');
+      this.endTimer = window.setTimeout(() => this.finish(), 2600);
+      return;
+    }
+    this.hud.callout('ETAPA CONCLUÍDA', 'good', 1.4, LESSON[L.step].title);
+    this.training.next = this.simT + 1.8;
   }
 
   private trainingHud() {
+    if (this.setup.lesson) {
+      const L = this.lesson, step = LESSON[L.step];
+      if (this.training.marker) this.training.marker.visible = L.step === 3;
+      if (step && this.state !== 'done') this.hud.lesson(`${L.step + 1}/${LESSON.length} · ${step.title}`, step.text(isTouch), `${L.count} de ${step.need}`);
+      this.hud.setRally('');
+      return;
+    }
     const t = this.training;
     this.hud.setRally(`Pontos ${t.score}  ·  Combo x${t.combo}  ·  ${Math.max(0, Math.ceil(t.time))}s  ·  Recorde ${t.best}`);
   }
@@ -894,7 +947,7 @@ export class Match {
   tickTraining(dt: number) {
     if (this.setup.mode !== 'treino' || this.state !== 'rally' || this.paused) return;
     const t = this.training;
-    t.time -= dt;
+    if (!this.setup.lesson) t.time -= dt;
     if (this.ref.phase !== 'dead' && (this.ball.p.y < 0.05 || Math.abs(this.ball.p.z) > 4.5)) this.trainingMiss();
     if (t.time <= 0) {
       if (t.score > t.best) { t.best = t.score; try { localStorage.setItem('mesa-de-ouro:treino', String(t.best)); } catch { /* ok */ } }

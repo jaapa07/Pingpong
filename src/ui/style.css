@@ -275,3 +275,25 @@ ol.steps b { color: var(--gold); }
 /* aviso de falha (gráficos ou erro inesperado) */
 .fault { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; background: rgba(12,12,18,0.94); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; max-width: min(92vw, 560px); color: #fff; }
 .fault button { flex: none; }
+
+/* instrução do tutorial */
+.lesson { position: absolute; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); width: min(92vw, 640px); background: rgba(8,8,14,0.82); border: 1px solid rgba(255,212,0,0.45); border-radius: 14px; padding: 10px 16px; display: grid; gap: 4px; text-align: center; }
+.lesson b { font: 400 22px/1.1 'Anton', sans-serif; color: var(--gold); letter-spacing: 0.5px; }
+.lesson span { font-size: 16px; line-height: 1.3; }
+.lesson em { font-style: normal; font-weight: 900; font-size: 14px; color: var(--mute); }
+@media (max-height: 500px) { .lesson { padding: 6px 12px; top: auto; bottom: max(10px, env(safe-area-inset-bottom)); width: min(50vw, 520px); } .lesson b { font-size: 17px; } .lesson span { font-size: 13px; } }
+.big-text .lesson { zoom: 1.15; }
+
+/* conquistas */
+.achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ach { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; opacity: 0.55; }
+.ach.on { opacity: 1; border-color: rgba(245,196,0,0.55); background: rgba(245,196,0,0.08); }
+.ach i, .ach-toast i { font-style: normal; font-size: 26px; }
+.ach div, .ach-toast div { display: grid; }
+.ach b, .ach-toast b { font-size: 18px; font-weight: 900; }
+.ach span, .ach-toast span { color: var(--mute); font-size: 14px; }
+.ach-toast { position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); z-index: 40; display: flex; gap: 12px; align-items: center; background: rgba(12,12,18,0.94); border: 1px solid rgba(245,196,0,0.6); border-radius: 12px; padding: 10px 16px; color: #fff; animation: achIn 0.35s ease-out; transition: opacity 0.4s, transform 0.4s; pointer-events: none; }
+.ach-toast.out { opacity: 0; transform: translateX(30px); }
+@keyframes achIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ach-toast { animation: none; transition: none; } }
+@media (min-width: 760px) and (min-height: 0px) { .menu-panel .menu { grid-template-columns: 1fr 1fr; } }

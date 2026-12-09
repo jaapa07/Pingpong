@@ -10,7 +10,8 @@ import {
   buyGear, canEnter, closeTournament, currentMatch, deleteCareer, eligible, entry, GEAR, GEAR_STEP, loadCareer, MAX_PLAYS, me, newCareer, opponentId,
   PLAYER_ID, playsLeft, rankOf, roundName, upgrade, upgradeCost, withGear, type CareerSave,
 } from '../game/career';
-import type { MatchResult, MatchSetup } from '../game/match';
+import { lessonDone, type MatchResult, type MatchSetup } from '../game/match';
+import { ACHIEVEMENTS, dailyChallenge, unlock, unlocked, winDaily, type Achievement } from '../game/achievements';
 
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -104,14 +105,18 @@ export class Screens {
     // no celular sem teclado/controle, não há como dois jogadores controlarem a partida
     const pads = [...(navigator.getGamepads?.() ?? [])].filter(Boolean).length;
     const twoOk = !isMobile || pads >= 1;
+    const daily = dailyChallenge();
     this.render(`
       <h2 class="logo-small">MESA DE OURO</h2>
       <div class="menu">
         <button class="primary" data-m="carreira"><b>Carreira</b><span>${c ? `Temporada ${c.season} · nº ${rankOf(c)} do mundo` : 'Do nº 64 ao topo do ranking mundial'}</span></button>
         <button data-m="rapida"><b>Partida rápida</b><span>Escolha adversário, arena e formato</span></button>
         <button data-m="dois" ${twoOk ? '' : 'disabled'}><b>2 jogadores</b><span>${twoOk ? 'Mesmo teclado ou dois controles' : 'Conecte um teclado ou dois controles'}</span></button>
+        <button data-m="desafio"><b>Desafio do dia</b><span>${daily.done ? 'Vencido hoje ✓ · volte amanhã' : `${esc(daily.opp.name)} · ${daily.diff.name} · ${daily.bestOf === 1 ? '1 game' : 'melhor de 3'}`}</span></button>
+        <button data-m="tutorial" class="${lessonDone() ? '' : 'install'}"><b>Tutorial</b><span>${lessonDone() ? 'Rever o básico em 2 minutos' : 'Novo por aqui? Comece aqui: 2 minutos'}</span></button>
         <button data-m="treino"><b>Treino</b><span>Máquina de bolas e alvos: 60 segundos</span></button>
         <button data-m="ajuda"><b>Como jogar</b><span>Controles, golpes e regras</span></button>
+        <button data-m="conquistas"><b>Conquistas</b><span>${Object.keys(unlocked()).length} de ${ACHIEVEMENTS.length}</span></button>
         <button data-m="opcoes"><b>Opções</b><span>Som, gráficos, câmera e ritmo</span></button>
         <button data-m="creditos"><b>Créditos</b><span>Equipe, sons e licenças</span></button>
         ${this.installButton()}
@@ -122,6 +127,15 @@ export class Screens {
       if (m === 'rapida') this.push(() => this.quickSetup());
       if (m === 'dois') this.push(() => this.twoSetup());
       if (m === 'treino') this.startTraining();
+      if (m === 'tutorial') this.startTraining(true);
+      if (m === 'conquistas') this.push(() => this.achievements());
+      if (m === 'desafio') {
+        const mine = loadCareer()?.player ?? DEFAULT_ME;
+        this.play({
+          mode: 'exibicao', bestOf: daily.bestOf, arena: daily.arena, title: 'Desafio do dia',
+          players: [{ athlete: { ...mine, attrs: { ...DEFAULT_ME.attrs } }, human: true, diff: daily.diff }, { athlete: daily.opp, human: false, diff: daily.diff }],
+        });
+      }
       if (m === 'ajuda') this.push(() => this.help());
       if (m === 'opcoes') this.push(() => this.options());
       if (m === 'creditos') this.push(() => this.credits());
@@ -230,10 +244,10 @@ export class Screens {
     });
   }
 
-  startTraining() {
+  startTraining(lesson = false) {
     const mine = loadCareer()?.player ?? DEFAULT_ME;
     this.play({
-      mode: 'treino', bestOf: 1, arena: ARENAS[0], title: 'Treino',
+      mode: 'treino', bestOf: 1, arena: ARENAS[0], title: lesson ? 'Tutorial' : 'Treino', lesson,
       players: [{ athlete: mine, human: true, diff: DIFFICULTIES[2] }, { athlete: RIVALS[0], human: false, diff: DIFFICULTIES[2] }],
     });
   }
@@ -245,8 +259,71 @@ export class Screens {
   }
 
   // ----------------------------------------------------------------- resultado
+  /** Conquistas que a partida liberou. */
+  private checkAchievements(setup: MatchSetup, r: MatchResult) {
+    const ids: string[] = [];
+    if (r.lesson && !r.quit) ids.push('tutorial');
+    if (setup.mode === 'treino') { if ((r.training?.score ?? 0) >= 2000) ids.push('train2000'); return ids; }
+    const st = r.stats[0];
+    if (st.aces > 0) ids.push('ace');
+    if (r.longestRally >= 20) ids.push('rally20');
+    if (st.topSpeed >= 80) ids.push('speed80');
+    const vsCpu = !setup.players[1].human && setup.players[0].human;
+    if (vsCpu && !r.quit && r.winner === 0) {
+      ids.push('win1');
+      if (r.history.some((h) => h[0] >= 11 && h[1] === 0)) ids.push('clean');
+      if (r.history.length > 1 && r.history[0][0] < r.history[0][1]) ids.push('comeback');
+      const d = setup.players[1].diff.id;
+      if (d === 'pro' || d === 'lenda') ids.push('pro');
+      if (d === 'lenda') ids.push('lenda');
+    }
+    return ids;
+  }
+
+  /** Aviso discreto de conquista nova (empilha se vierem várias). */
+  toastAchievements(list: Achievement[]) {
+    list.forEach((a, i) => setTimeout(() => {
+      const el = document.createElement('div');
+      el.className = 'ach-toast';
+      el.innerHTML = '<i>🏆</i><div><b></b><span></span></div>';
+      el.querySelector('b')!.textContent = a.name;
+      el.querySelector('span')!.textContent = a.desc;
+      document.body.append(el);
+      Audio.play('jingle_point', { vol: 0.35 });
+      setTimeout(() => el.classList.add('out'), 3200);
+      setTimeout(() => el.remove(), 3700);
+    }, i * 900));
+  }
+
+  achievements() {
+    const got = unlocked();
+    const daily = dailyChallenge();
+    this.render(`
+      <header class="bar-top"><button class="ghost" data-back>← Voltar</button><h2>Conquistas</h2><span class="small">${Object.keys(got).length} de ${ACHIEVEMENTS.length} · ${daily.wins} desafios do dia vencidos</span></header>
+      <div class="achs">${ACHIEVEMENTS.map((a) => `<div class="ach ${got[a.id] ? 'on' : ''}"><i>${got[a.id] ? '🏆' : '🔒'}</i><div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div></div>`).join('')}</div>`, 'wide');
+    this.on('[data-back]', () => this.back());
+  }
+
   result(setup: MatchSetup, r: MatchResult): void {
     Audio.playMusic('music_menu');
+    const ids = this.checkAchievements(setup, r);
+    const daily = dailyChallenge();
+    // vale também na revanche, mas só o desafio de hoje (partida começada antes da meia-noite não conta duas vezes)
+    if (setup.title === 'Desafio do dia' && setup.players[1].athlete.id === daily.opp.id && !r.quit && r.winner === 0) {
+      const wins = winDaily(daily.key);
+      ids.push('daily');
+      if (wins >= 5) ids.push('daily5');
+    }
+    this.toastAchievements(unlock(ids));
+    if (r.lesson && !r.quit) {
+      this.render(`
+        <h2>Tutorial concluído</h2>
+        <p>Você já sabe devolver, acertar o tempo, responder ao corte e mirar.<br>Dica: o anel em volta da bola mostra o momento de bater.</p>
+        <div class="row"><button class="primary" data-career>Começar a carreira</button><button data-menu>Menu</button></div>`, 'center');
+      this.on('[data-career]', () => { this.reset(() => this.menu()); this.push(() => this.careerHome()); });
+      this.on('[data-menu]', () => this.reset(() => this.menu()));
+      return;
+    }
     if (setup.mode === 'carreira' && this.career) {
       // abandonar conta como derrota (W.O.): não dá para repetir uma partida perdida
       return this.careerAfterMatch(r.quit ? { ...r, winner: 1 } : r, !!r.quit);
@@ -490,6 +567,8 @@ export class Screens {
         <div class="kpis big"><div><b>+${pay.points}</b><span>pontos</span></div><div><b>+${pay.xp}</b><span>XP</span></div><div><b>$ ${pay.prize.toLocaleString('pt-BR')}</b><span>prêmio</span></div><div><b>nº ${rankOf(c)}</b><span>ranking</span></div></div>
         <div class="row"><button class="primary" data-ok>Continuar</button></div>`, 'center');
       if (pay.champion) Audio.play('jingle_win', { vol: 0.6 });
+      const rk = rankOf(c);
+      this.toastAchievements(unlock([...(pay.champion ? ['title'] : []), ...(rk <= 10 ? ['top10'] : []), ...(rk === 1 ? ['world'] : [])]));
       this.on('[data-ok]', () => { this.stack = [() => this.menu(), () => this.careerHome()]; this.careerHome(); });
     });
   }

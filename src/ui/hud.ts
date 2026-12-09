@@ -23,6 +23,7 @@ export class Hud {
   private meter = el('div', 'meter hidden', '<div class="meter-fill"></div><div class="meter-ideal"></div><span>SAQUE</span>');
   private hint = el('div', 'hint');
   private stats = el('div', 'rally');
+  private lessonEl = el('div', 'lesson hidden');
   private touch = el('div', 'touch hidden');
   private callTimer = 0;
   private shotTimer = 0;
@@ -37,7 +38,7 @@ export class Hud {
     }
     this.pauseBtn.setAttribute('aria-label', 'Pausar');
     this.pauseBtn.addEventListener('click', () => this.onPause?.());
-    this.root.append(this.board, this.call, this.sub, this.shot, this.opp, this.meter, this.hint, this.stats, this.touch, this.pauseBtn);
+    this.root.append(this.board, this.call, this.sub, this.shot, this.opp, this.meter, this.hint, this.stats, this.lessonEl, this.touch, this.pauseBtn);
     parent.append(this.root);
     this.buildTouch();
     addEventListener('pointerdown', this.onAnyPointer);
@@ -136,6 +137,19 @@ export class Hud {
 
   setHint(text: string) { this.hint.textContent = text; this.hint.classList.toggle('show', !!text); }
   setRally(text: string) { this.stats.textContent = text; }
+  /** Instrução fixa do tutorial (vazio esconde). */
+  private lessonKey = '';
+  lesson(title: string, text = '', progress = '') {
+    const key = title + text + progress;
+    if (key === this.lessonKey) return;
+    this.lessonKey = key;
+    this.lessonEl.classList.toggle('hidden', !title);
+    if (!title) return;
+    this.lessonEl.innerHTML = '<b></b><span></span><em></em>';
+    this.lessonEl.querySelector('b')!.textContent = title;
+    this.lessonEl.querySelector('span')!.textContent = text;
+    this.lessonEl.querySelector('em')!.textContent = progress;
+  }
 
   update(dt: number) {
     if (this.callTimer > 0) { this.callTimer -= dt; if (this.callTimer <= 0) { this.call.classList.remove('show'); this.sub.classList.remove('show'); } }
