@@ -113,6 +113,17 @@ O rali médio caiu de 11–22 para 6–9 golpes. Antes, só topspin vencia tudo;
 | Fim do ponto com o botão apertado | a carga é cancelada e o braço volta |
 | Erros no console | nenhum |
 
+## Sem rebatida automática (rodada 5)
+
+| Robô (teclado real, Partida rápida) | Resultado |
+|---|---|
+| Não aperta nada | a bola passa; aviso "Você não bateu" |
+| Solta 0,5 s antes do ideal | "FUROU"; aviso "Soltou cedo demais" |
+| Solta no anel | rebate normalmente |
+| Erros no console | nenhum |
+
+O bloqueio automático virou uma ajuda opcional (Opções → Ajudas), desligada por padrão.
+
 ## Pendências conhecidas, não bloqueantes
 
 - **"TROCA DE LADO":** no game decisivo a chamada aparece, mas os atletas não trocam fisicamente de lado. É só visual e não afeta as regras.

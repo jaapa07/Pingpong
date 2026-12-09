@@ -1,7 +1,7 @@
 // Service worker do Mesa de Ouro: baixa o jogo inteiro na 1ª visita e deixa jogar offline.
 // Página: rede primeiro (pega atualizações), cache se estiver offline.
 // Arquivos do jogo (JS/CSS com hash, sons, fontes, ícones): cache primeiro.
-const CACHE = 'mesa-de-ouro-v5';
+const CACHE = 'mesa-de-ouro-v6';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

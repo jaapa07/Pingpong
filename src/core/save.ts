@@ -16,6 +16,7 @@ export interface Options {
   shake: boolean;
   difficulty: string;
   textSize: 'normal' | 'grande';
+  autoBlock: boolean;   // ajuda: sem golpe, o atleta bloqueia sozinho (desligado = você precisa bater)
   keys: Record<KeyAction, string>; // teclas do jogo solo, trocáveis em Opções > Controles
 }
 
@@ -24,7 +25,7 @@ const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-r
 
 export const DEFAULT_OPTIONS: Options = {
   music: 0.45, sfx: 0.9, crowd: 0.6, voice: 0.9,
-  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: !reducedMotion, difficulty: 'amador', textSize: 'normal',
+  quality: isMobile ? 'baixa' : 'alta', camera: 'atras', speed: 0.72, assist: true, movement: 'auto', replays: true, shake: !reducedMotion, difficulty: 'amador', textSize: 'normal', autoBlock: false,
   keys: { ...DEFAULT_KEYS },
 };
 

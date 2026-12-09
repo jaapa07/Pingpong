@@ -48,6 +48,8 @@ export interface World { scene: THREE.Scene; rig: CameraRig; fx: Fx; opts: Optio
 const STEP = 1 / 240;
 /** Tempo de jogo segurando o golpe até a força máxima (no ritmo Normal, cerca de 0,55 s reais). */
 const CHARGE_FULL = 0.4;
+/** Quanto tempo (de jogo) depois do instante ideal a raquete ainda alcança a bola; soltar antes disso fura. */
+const WHIFF_EARLY = 0.2;
 
 /** Libera geometrias, materiais e texturas de um objeto (evita acumular memória de vídeo a cada partida). */
 const a01 = (v: number) => Math.max(0, Math.min(1, (v - 20) / 79));
@@ -75,6 +77,8 @@ class Comp {
   serveType: ServeType = 'curto';
   /** Por que o último golpe deste atleta pode ter saído (mostrado quando o humano perde o ponto). */
   lastWhy = '';
+  /** Por que a bola passou sem golpe (não bateu, soltou cedo, segurou demais). */
+  missWhy = '';
   /** Plano do humano: para onde ir (movimento automático) e quando a bola chega na zona de rebatida. */
   /** Onde o atleta estava quando o adversário bateu (para medir o quanto precisou correr). */
   from = { x: 0, z: 0 };
@@ -244,6 +248,7 @@ export class Match {
     if (this.state === 'replay') { this.hud.charge(null); this.updateReplay(dt); fx.update(dt, true); rig.update(dt); return; }
     this.readInput(dt);
     this.handlePresses();
+    this.expireSwings();
     const charging = this.comps.find((c) => c.charge);
     for (const c of this.comps) if (c.charge) c.view.setWind(this.chargeOf(c));
     this.hud.charge(charging && !this.twoPlayers ? this.chargeOf(charging) : null, charging ? SHOT_LABEL[charging.charge!.type].toUpperCase() : '');
@@ -386,7 +391,7 @@ export class Match {
     this.world.fx.clearTrail();
     this.world.fx.marker.visible = false;
     this.rec = []; this.swings = []; this.contacts = [];
-    for (const c of this.comps) { c.hplan = null; c.lastWhy = ''; }
+    for (const c of this.comps) { c.hplan = null; c.lastWhy = ''; c.missWhy = ''; }
     const srv = this.comps[this.score.server()];
     srv.mode = 'serve';
     srv.pos.z = srv.sign * (TABLE.HL + 0.35);
@@ -598,7 +603,28 @@ export class Match {
     if (this.setup.mode === 'treino' && c.i === 1) return;
     if (!this.ref.canHit(c.i)) return;
     const st = this.zone(c, c.pos.x, c.pos.z, this.ball.p, this.ball.v);
-    if (st !== null) this.hit(c, st);
+    if (st === null) return;
+    if (c.setup.human && !c.queued) {
+      // o jogador precisa fazer o golpe: sem soltar o botão, a raquete não vai à bola
+      if (c.charge) { c.missWhy = 'Segurou demais: solte o botão quando o anel fechar'; return; }
+      if (!this.world.opts.autoBlock) { if (!c.missWhy) c.missWhy = 'Você não bateu: segure o golpe e solte quando o anel fechar'; return; }
+    }
+    c.missWhy = '';
+    this.hit(c, st);
+  }
+
+  /** Golpe solto cedo demais: a raquete já passou quando a bola chega (fura). */
+  private expireSwings() {
+    for (const c of this.comps) {
+      const q = c.queued;
+      if (!q || !c.setup.human || this.simT - q.at <= IDEAL_LEAD + WHIFF_EARLY) continue;
+      c.queued = null;
+      // só conta como furada se havia bola para rebater
+      if (this.state === 'rally' && this.ref.hitter !== c.i && c.hplan) {
+        c.missWhy = 'Soltou cedo demais: a raquete passou antes da bola';
+        this.hud.callout('FUROU', 'bad', 0.7);
+      }
+    }
   }
 
   /** Plano do humano depois que o adversário bate: ponto de contato, lado e quando a bola entra na zona. */
@@ -627,7 +653,7 @@ export class Match {
   }
 
   private hit(c: Comp, stretch: number) {
-    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0, autoBlock = false, held = false;
+    let type: ShotType, timing: number, aimX: number, aimDepth: number, timingLabel = '', cls = 'q-ok', timingMs = 0, autoBlock = false;
     let power: number | undefined;
     if (c.ai) {
       const plan = c.ai.plan;
@@ -641,8 +667,6 @@ export class Match {
         this.swings.push({ t: this.simT, i: c.i, type, side });
       }
     } else {
-      // ainda segurando quando a bola chegou: bate agora, atrasado, com a força que deu para carregar
-      if (c.charge) { held = true; this.releaseShot(c); }
       const q = c.queued;
       aimX = c.aim.x; aimDepth = c.aim.d;
       if (q) {
@@ -674,7 +698,7 @@ export class Match {
     this.lastPower = power ?? 0;
     if (c.setup.human) {
       c.lastWhy = autoBlock ? 'Sem golpe: o atleta só bloqueou (aperte um golpe antes da bola chegar)'
-        : res.cause === 'timing' ? (held ? 'Segurou demais: solte o botão quando o anel fechar' : `Soltou ${timingMs < 0 ? 'tarde' : 'cedo'} (${Math.abs(timingMs)} ms): solte quando o anel fechar`)
+        : res.cause === 'timing' ? `Soltou ${timingMs < 0 ? 'tarde' : 'cedo'} (${Math.abs(timingMs)} ms): solte quando o anel fechar`
         : res.cause;
     }
     this.oppChip(c, SHOT_LABEL[type]);
@@ -738,6 +762,7 @@ export class Match {
     let sub = `Ponto ${w.name}`;
     if (l.setup.human && this.setup.mode !== 'treino') {
       if (err && l.lastWhy) sub = l.lastWhy;
+      else if (!err && l.missWhy) sub = l.missWhy;
       else if (!err && res.reason !== 'Ace') sub = `Ponto ${w.name}: a bola passou fora do seu alcance`;
       else if (res.reason === 'Ace') sub = 'Ace: leia o saque pela etiqueta no alto da tela';
     }

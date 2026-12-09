@@ -59,7 +59,7 @@ A rebatida só vale na fase `receive`, ou seja, depois de exatamente um quique d
 | Topspin | 10,5 m/s | +260 rad/s | 55–90% | 0,075 | ataque padrão |
 | Corte | 5,2 m/s | −190 rad/s | 30–88% | 0,055 | contra backspin e saque curto |
 | Smash | 17 m/s | +60 rad/s | 60–90% | 0,11 | só com a bola alta |
-| Bloqueio | 6,5 m/s | +40, devolve 25% do spin recebido | 45–86% | 0,06 | automático se nada for apertado |
+| Bloqueio | 6,5 m/s | +40, devolve 25% do spin recebido | 45–86% | 0,06 | só da CPU, ou do humano com a ajuda Bloqueio automático ligada |
 | Flick | 8,2 m/s | +150 rad/s | 50–88% | 0,09 | ataque em bola curta |
 
 O erro final vem de (constantes em `TUNE`):

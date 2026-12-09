@@ -63,7 +63,7 @@ No modo 2 jogadores (teclas fixas): **J1** usa W A S D com F (topspin), G (corte
 - A carga máxima é rápida, tem mais efeito e aperta o adversário. Em compensação, erra mais em bola difícil ou fora do tempo.
 - Vale a pena carregar na bola alta e lenta.
 
-**Dica:** solte o golpe quando o anel fechar, um pouco antes de a bola chegar. O timing aparece na tela (PERFEITO, BOM, ATRASADO, ADIANTADO) e muda a velocidade e a precisão do golpe. Se ainda estiver segurando quando a bola chegar, a batida sai atrasada. Se você não apertar nada, o atleta faz um bloqueio automático, que é fraco.
+**Dica:** solte o golpe quando o anel fechar, um pouco antes de a bola chegar. O timing aparece na tela (PERFEITO, BOM, ATRASADO, ADIANTADO) e muda a velocidade e a precisão do golpe. **Você faz todo golpe:** se não soltar no tempo, a bola passa e o ponto é do adversário. Soltar cedo demais fura, porque a raquete passa antes da bola. Segurar até a bola passar também perde o ponto. Quem preferir pode ligar **Opções → Ajudas → Bloqueio automático**: sem golpe, o atleta faz um bloqueio fraco.
 
 ## O que tem
 

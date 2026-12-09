@@ -599,6 +599,7 @@ export class Screens {
           <h3>Gráficos</h3>${seg('quality', o.quality, [['alta', 'Alta'], ['baixa', 'Leve']])}
           <h3>Movimento</h3>${seg('movement', o.movement, [['auto', 'Automático (só mira)'], ['manual', 'Manual']])}
           <h3>Ajudas</h3>${seg('assist', o.assist, [[true, 'Mira e timing'], [false, 'Sem marcadores']])}
+          ${seg('autoBlock', o.autoBlock, [[false, 'Você faz todo golpe'], [true, 'Bloqueio automático']])}
           ${seg('replays', o.replays, [[true, 'Replays ligados'], [false, 'Sem replays']])}
           ${seg('shake', o.shake, [[true, 'Tremor e pausa no impacto'], [false, 'Sem efeitos de movimento']])}
           ${isTouch && isMobile ? '' : `<h3>Teclado</h3><div class="seg"><button data-keys>Trocar teclas (${KEY_ACTIONS.slice(0, 4).map((a) => keyLabel(o.keys[a.id])).join(' ')})</button></div>`}
@@ -692,14 +693,14 @@ export class Screens {
             <li><b>Topspin</b> é o ataque padrão: rápido e cai com o efeito. Rastro vermelho.</li>
             <li><b>Corte</b> é seguro contra backspin e saque curto. Rastro azul. Cortar uma bola com muito topspin faz ela subir.</li>
             <li><b>Smash</b> só funciona com a bola alta. Bola baixa vai para a rede ou para fora.</li>
-            <li><b>Bloqueio</b> automático acontece se você não apertar nada: fraco, mas devolve.</li>
+            <li><b>Você faz todo golpe:</b> se não soltar o golpe no tempo, a bola passa. Soltar cedo demais fura (a raquete passa antes da bola); segurar demais deixa a bola passar. Quem preferir pode ligar o <b>Bloqueio automático</b> em Opções.</li>
             <li><b>Iniciativa:</b> bola alta, lenta ou que veio no seu corpo é "de graça": ataque com ângulo. Bola mole no meio da mesa, o adversário também ataca.</li>
             <li>Sem mexer na direção, a mira vai para o lado aberto (longe do adversário).</li>
             <li>No modo Manual, bater no limite do alcance aumenta o erro. Posicione-se antes.</li>
           </ul>
           <h3>Qual golpe usar</h3>
           <table class="keys"><tbody>
-            <tr><th>Vem topspin ↻</th><td><b>Bloqueio</b> com bom timing é seguro e devolve a força. Topspin também. Corte perto da mesa: a bola sobe.</td></tr>
+            <tr><th>Vem topspin ↻</th><td><b>Topspin</b> no tempo devolve com força (o bloqueio automático, se ligado, também). Corte perto da mesa: a bola sobe.</td></tr>
             <tr><th>Vem corte ↺</th><td><b>Corte</b> é seguro. Topspin exige bom timing e efeito, senão vai na rede. Bloqueio e smash erram.</td></tr>
             <tr><th>Bola curta</th><td><b>Flick</b> (o golpe da bola em cima da mesa) ou corte. Topspin fica sem espaço.</td></tr>
             <tr><th>Bola alta</th><td><b>Smash</b>.</td></tr>
